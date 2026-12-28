@@ -9,7 +9,7 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-    <key>NSCameraUsageDescription</key><string>Scan the basement and place points on visible plumbing.</string>
+    <key>NSCameraUsageDescription</key><string>Scan rooms for measurements and place points when tracing an exposed drain.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Send one selected camera frame to the private Renovagent prototype bridge on your Mac.</string>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>UILaunchScreen</key><dict/>

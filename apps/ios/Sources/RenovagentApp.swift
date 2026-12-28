@@ -7,7 +7,7 @@ import SwiftUI
 @main
 struct RenovagentApp: App {
     var body: some Scene {
-        WindowGroup { DrainSurveyView() }
+        WindowGroup { RoomScanHome() }
     }
 }
 
@@ -83,6 +83,7 @@ struct PipeIdentification: Codable {
 }
 
 struct DrainSurveyView: View {
+    var close: (() -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = Capture()
     @State private var tag = ""
@@ -224,7 +225,14 @@ struct DrainSurveyView: View {
             .navigationTitle("Plumbing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button("Trace settings", systemImage: "gearshape") { showSettings = true }
+                if let close {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { capture.finish(); close() }
+                    }
+                }
+                ToolbarItem {
+                    Button("Trace settings", systemImage: "gearshape") { showSettings = true }
+                }
             }
             .sheet(isPresented: $showSettings) {
                 NavigationStack {

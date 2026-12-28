@@ -1,4 +1,18 @@
-# Hutchinson drain prototype
+# RenovAgent iPhone prototype
+
+## Scan a room and try two looks
+
+The home screen opens with **Scan a room** on a LiDAR iPhone. Walk one room with Apple's guided capture and use **Finish scan**. Review the dimensioned drawing, name the room and save. **Share RoomPlan file** exports the scan for the local RenovAgent project's **Measure this room → Import floor plan**. Optional **Tape checks** supply reviewed dimensions to the phone estimates and leave the original scan available.
+
+Open the saved room and choose **Try two looks**. Each look has one wall paint and one floor finish, plus optional supplier quotes for the paint and the flooring. Enter the product, coverage per can or carton, pack price, supplier and observation date. **Compare** uses the same floor plan for both looks. Use **Save looks** to keep them on the device. The subtotal covers the priced finishes. Prep, installation materials, labor, tax and delivery need separate pricing.
+
+From either look, tap **Find materials for this look**. Review suggested catalog variants or choose another SKU. The buy list shows pack counts from the room quantities, dated reference prices, product links, and unpriced lines. Save a separate list with each look or use the share sheet. Save and review run locally. Product links open the supplier's listing.
+
+Scans and saved looks are stored locally in the app. Room scanning, previews and estimates run without a backend or model provider. Use the same build and signing setup below to run on the phone.
+
+## Drain survey
+
+Open **Tools → Drain survey** from Home. The existing survey uses its original local storage.
 
 Use one LiDAR iPhone to capture the basement and trace one exposed drain. This is a private field prototype. The app saves one survey locally and estimates the materials for a separately drawn proposed route. Quantities use 3D length and Renovagent's existing pack pricing functions. Pipe sticks round up per segment. Offcuts, couplings, fit, and installation remain outside the calculation. Enter the fittings, supports, and consumables you want to price explicitly.
 
