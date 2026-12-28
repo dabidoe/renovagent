@@ -19,15 +19,6 @@ export function HutchinsonStudio({ onRoomExample }: { onRoomExample?: () => void
             </li>
             <li>Ceiling height 9′: reported by the owner.</li>
             <li>
-              3D rooms: traced from the listing floor plans; door and window heights are for
-              display. The rear bedroom photo is matched to that room by us.
-            </li>
-            <li>
-              Living/dining furniture: editable library approximations arranged from the listing
-              photo, marked Keep. Sizes and fit are unverified; the china cabinet uses a bookcase
-              stand-in. Edits create your own copy; Reset room design restores these starters.
-            </li>
-            <li>
               New floors: Muse Image edits of each listing photo (prompts and hashes beside each
               image). Wall outlines: SAM 3.1 masks of every image.
             </li>

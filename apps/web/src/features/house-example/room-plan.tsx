@@ -243,7 +243,9 @@ export function RoomPlan({
           </button>
         </form>
         {!items.length && (
-          <p className="pf-plan-empty">Add pieces in Furnishings, or enter an item above.</p>
+          <p className="pf-plan-empty">
+            Enter an item above, or generate suggestions in Photo ideas.
+          </p>
         )}
         <div className="pf-room-items">
           {items.map((item) => (

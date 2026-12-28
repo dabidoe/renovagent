@@ -7,9 +7,6 @@ import { thumbnailUrl } from '../house-example/ui-thumbnails.js';
 const BeforeAfter = lazy(() =>
   import('../house-example/paint-floor-studio.js').then((m) => ({ default: m.BeforeAfter })),
 );
-const Room3D = lazy(() =>
-  import('../house-example/paint-floor-studio.js').then((m) => ({ default: m.Room3D })),
-);
 import {
   FLOOR_STYLES,
   PRESET_COLORS,
@@ -33,7 +30,6 @@ const floors = FLOOR_STYLES.filter((s) => ['light-oak', 'white-oak', 'walnut'].i
 export function StudioPreview({ onOpen, busy }: { onOpen: () => void; busy: boolean }) {
   const host = useRef<HTMLElement>(null);
   const [awake, setAwake] = useState(false);
-  const [view, setView] = useState<'photo' | '3d'>('photo');
   const [pick, setPick] = useState<RoomPick>({
     color: colors[0]!,
     floor: 'lvp',
@@ -107,16 +103,7 @@ export function StudioPreview({ onOpen, busy }: { onOpen: () => void; busy: bool
               }
             >
               {awake ? (
-                view === 'photo' ? (
-                  <BeforeAfter room={room} pick={pick} pending={null} />
-                ) : (
-                  <Room3D
-                    room={room}
-                    ceilingFt={HUTCHINSON.ceilingFt}
-                    pick={pick}
-                    renderActions={false}
-                  />
-                )
+                <BeforeAfter room={room} pick={pick} pending={null} />
               ) : (
                 <img
                   className="studio-preview-placeholder"
@@ -126,23 +113,7 @@ export function StudioPreview({ onOpen, busy }: { onOpen: () => void; busy: bool
                 />
               )}
             </Suspense>
-            <div className="studio-preview-view" role="group" aria-label="Room preview view">
-              <button
-                type="button"
-                aria-pressed={view === 'photo'}
-                onClick={() => setView('photo')}
-              >
-                <Glyph name="photo" />
-                Before / after
-              </button>
-              <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')}>
-                <Glyph name="layers" />
-                3D room
-              </button>
-            </div>
-            <p className="studio-preview-hint">
-              {view === 'photo' ? 'Drag to compare' : 'Drag to orbit · scroll to zoom'}
-            </p>
+            <p className="studio-preview-hint">Drag to compare</p>
           </div>
           <div className="studio-preview-controls">
             <div className="studio-preview-choice">

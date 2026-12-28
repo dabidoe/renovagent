@@ -109,7 +109,7 @@ export function ListingStudio({ id, onBack }: { id: string; onBack: () => void }
       initialDesign={seed}
       kicker={
         direction
-          ? 'Muse photo concept · editable 3D starter'
+          ? 'Muse photo concept'
           : id.startsWith('starter-')
             ? 'Prepared sample'
             : 'Listing example'
@@ -127,8 +127,7 @@ export function ListingStudio({ id, onBack }: { id: string; onBack: () => void }
         <ul>
           {direction && (
             <li>
-              Prepared Muse Image photo concept. The 3D view is an editable starter arrangement, not
-              a reconstruction of the photograph. Furniture is illustrative; dimensions, fit and
+              Prepared Muse Image photo concept. Furniture is illustrative; dimensions, fit and
               products need confirming.
             </li>
           )}

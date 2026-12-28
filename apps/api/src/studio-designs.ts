@@ -5,6 +5,8 @@ import {
   id,
   studioDesignSaveRequestSchema,
   type Command,
+  type PurchasePlanPayload,
+  type ScopeRequirement,
   type StudioDesign,
 } from '@renovagent/contracts';
 import {
@@ -133,6 +135,74 @@ export async function saveStudioDesign(
   return readStudioDesign(repo, projectId, input.expectedRevision + 1);
 }
 
+const markdownText = (value: string) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/[\\`*_~!\[\]]/g, '\\$&');
+
+async function catalogAppendix(
+  catalog: CatalogStore | undefined,
+  plans: { tier: string; payload: PurchasePlanPayload }[],
+  requirements: ScopeRequirement[],
+  exclusions: string[],
+) {
+  const offerIds = [
+    ...new Set(plans.flatMap(({ payload }) => payload.lines.map((line) => line.offerId))),
+  ];
+  const offers =
+    catalog && offerIds.length
+      ? await catalog.offers.find({ id: { $in: offerIds } }).toArray()
+      : [];
+  const offersById = new Map(offers.map((offer) => [offer.id, offer]));
+  const money = (minor: number, currency: string) =>
+    new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(minor / 100);
+  const unpriced = (pricedIds: Set<string>) => {
+    const missing = requirements.filter(
+      (requirement) => requirement.category === 'material' && !pricedIds.has(requirement.id),
+    );
+    return [
+      ...missing.map(
+        (requirement) =>
+          `- ${requirement.purpose.replace(/\.$/, '')}${
+            requirement.condition ? ` (${requirement.condition})` : ''
+          }`,
+      ),
+      ...exclusions.map((exclusion) => `- ${exclusion}`),
+    ].join('\n');
+  };
+  const sections = plans.map(({ tier, payload }) => {
+    const lines = payload.lines.map((line) => {
+      const offer = offersById.get(line.offerId);
+      const source =
+        offer?.url && /^https?:\/\//i.test(offer.url)
+          ? ` · [Product listing](<${offer.url.replace(/</g, '%3C').replace(/>/g, '%3E')}>)`
+          : '';
+      const size = offer ? ` (${line.packQuantity} ${markdownText(offer.packUnit)} per pack)` : '';
+      const basis =
+        line.source === 'example-import' ? 'demo price' : line.source.replace(/-/g, ' ');
+      return `- ${markdownText(line.productName)} · ${markdownText(line.retailer)}, SKU ${markdownText(line.sku)} · ${line.purchaseUnits} × ${money(line.unitPriceMinor, line.currency)}${size} = ${money(line.lineTotalMinor, line.currency)} · observed ${line.observedAt.slice(0, 10)} (${basis})${source}`;
+    });
+    const subtotal = money(payload.totals.subtotalMinor, payload.totals.currency);
+    const pricedIds = new Set(payload.lines.map((line) => line.bomItemId));
+    return [
+      `### ${tier}`,
+      lines.join('\n'),
+      `**Priced materials subtotal: ${subtotal}**`,
+      `**Still unpriced**\n\n${unpriced(pricedIds)}`,
+    ].join('\n\n');
+  });
+  return [
+    '## Catalog pricing',
+    'Dated price observations for compatible products. Confirm the exact product, finish, and current pricing before purchase. Subtotals cover priced materials only and exclude tax and delivery.',
+    ...sections,
+    ...(!plans.length
+      ? ['No catalog prices matched this scope.', `**Still unpriced**\n\n${unpriced(new Set())}`]
+      : []),
+  ].join('\n\n');
+}
+
 export async function prepareStudioHandoff(
   repo: MongoWorkspaceRepository,
   catalog: CatalogStore | undefined,
@@ -230,12 +300,32 @@ export async function prepareStudioHandoff(
     !markdown ||
     draft?.freshness !== 'current' ||
     draft.payload.kind !== 'scope-draft' ||
+    draft.revision !== summary.draftRef.revision ||
     draft.payload.request !== request
   )
     throw new DomainError(
       'CONFLICT',
       'The design changed while the work plan was prepared; save and try again',
     );
+  const brief = saved.snapshot.project.idea?.trim();
+  const briefAppendix = brief
+    ? `\n\n## Homeowner brief\n\n${markdownText(brief)
+        .split(/\r\n|\r|\n/)
+        .map((line) => `> ${line}`)
+        .join('\n')}\n`
+    : '';
+  const plans = summary.materialsPricing.flatMap(({ tier, planRef }) => {
+    const plan = workspace.artifacts[planRef.id]?.find(
+      (artifact) => artifact.revision === planRef.revision,
+    );
+    return plan?.payload.kind === 'purchase-plan' ? [{ tier, payload: plan.payload }] : [];
+  });
+  const pricing = await catalogAppendix(
+    catalog,
+    plans,
+    draft.payload.requirements,
+    draft.payload.notPriced,
+  );
   const roomItems = saved.snapshot.items?.[room.id] ?? [];
   const dollar = (minor: number) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(minor / 100);
@@ -249,7 +339,7 @@ export async function prepareStudioHandoff(
         .join('\n')}\n`
     : '';
   return {
-    markdown: markdown + itemAppendix,
+    markdown: `${markdown}${briefAppendix}\n\n${pricing}\n${itemAppendix}`,
     coverage: summary.coverage,
     sourceRevision: saved.revision,
     roomId: room.id,

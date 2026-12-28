@@ -2409,19 +2409,6 @@ export function PaintFloorStudio({
                 >
                   <Glyph name="photo" /> Compare
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={view === '3d'}
-                  onClick={() => {
-                    setView('3d');
-                    setInspector('layout');
-                    setToolsOpen(true);
-                    setFinishTool(null);
-                  }}
-                >
-                  <Glyph name="layers" /> Furnishings
-                </button>
               </div>
             )}
             <div className="pf-total" aria-live="polite">
@@ -2675,17 +2662,7 @@ export function PaintFloorStudio({
                 sideBySide
               />
               <div className="pf-design-3d-link">
-                <p>Generated concept · geometry and furniture fit need checking.</p>
-                <button
-                  type="button"
-                  className="pf-design-download"
-                  onClick={() => {
-                    openStudioTool('layout');
-                    showTools();
-                  }}
-                >
-                  Arrange in 3D
-                </button>
+                <p>Generated concept · geometry and fit need checking.</p>
               </div>
             </div>
           ) : (view === '3d' || photoless) && has3d ? (
@@ -2752,7 +2729,7 @@ export function PaintFloorStudio({
             <div>
               {view === 'inspired' && (
                 <p className="pf-empty-design">
-                  Finishes preview · open Furnishings to place furniture in 3D.
+                  Finishes preview · adjust paint, floor, or photo ideas below.
                 </p>
               )}
               <BeforeAfter
@@ -2812,14 +2789,15 @@ export function PaintFloorStudio({
                 </button>
                 <button
                   type="button"
+                  aria-expanded={toolsOpen && inspector === 'design'}
+                  aria-controls="room-design-controls"
                   onClick={() => {
                     setFinishTool(null);
-                    openStudioTool('layout');
-                    setToolsOpen(true);
-                    showRoom();
+                    setInspector('design');
+                    toolsOpen && inspector === 'design' ? closeTools() : showTools();
                   }}
                 >
-                  Furnishings
+                  Photo ideas
                 </button>
                 <button
                   ref={controlsRef}
@@ -2880,45 +2858,6 @@ export function PaintFloorStudio({
       </div>
 
       <div className="pf-canvas-actions">
-        {inspired[room.id] && modelRenders[room.id] && (
-          <div className="pf-render-source" role="group" aria-label="Design image source">
-            <button
-              type="button"
-              className="pf-reset"
-              aria-pressed={!useModelImage}
-              onClick={() => {
-                setRenderSource((all) => ({ ...all, [room.id]: 'photo' }));
-                setView('inspired');
-              }}
-            >
-              Photo design
-            </button>
-            <button
-              type="button"
-              className="pf-reset"
-              aria-pressed={useModelImage}
-              onClick={() => {
-                setRenderSource((all) => ({ ...all, [room.id]: 'model' }));
-                setView('inspired');
-              }}
-            >
-              3D render
-            </button>
-          </div>
-        )}
-
-        {view === '3d' && (
-          <button
-            type="button"
-            className="pf-reset"
-            onClick={() => {
-              setInspector('layout');
-              showTools();
-            }}
-          >
-            Add / edit furniture
-          </button>
-        )}
         <button type="button" className="pf-reset" onClick={showPlan}>
           Room list & budget
         </button>
@@ -2955,7 +2894,6 @@ export function PaintFloorStudio({
         <div className="pf-inspector-tabs" role="tablist" aria-label="Studio tools">
           {(
             [
-              { id: 'layout', label: 'Furnishings' },
               { id: 'design', label: 'Photo ideas' },
               { id: 'finishes', label: 'Room settings' },
             ] as const
@@ -2989,13 +2927,6 @@ export function PaintFloorStudio({
               basePhotoSrc={shownImage?.src || room.photo.src}
               floorPending={!!missing && !!renderFloor}
               onDesignItems={(names) => addDesignItems(room.id, names)}
-              onIdeaLayout={(ids) => {
-                addAssets(
-                  room,
-                  ids.filter((id) => !(placements[room.id] ?? []).some((p) => p.assetId === id)),
-                );
-                showRoom();
-              }}
               room={room}
               onPaint={(color) => update({ color })}
               onRestyled={(src, sourceFinishSignature) => {

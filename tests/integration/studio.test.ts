@@ -14,6 +14,7 @@ import {
   readStudioDesign,
   prepareStudioHandoff,
 } from '../../apps/api/src/studio-designs.js';
+import { retailInspoCatalog } from '../../fixtures/catalog/retail-inspo-2026-10.js';
 import { createWorkspaceMcpServer } from '../../apps/api/src/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -210,6 +211,9 @@ test(
       });
       assert.equal(handoffFromStudio.sourceRevision, 2);
       assert.ok(handoffFromStudio.markdown.length > 100);
+      assert.match(handoffFromStudio.markdown, /No catalog prices matched this scope/);
+      assert.match(handoffFromStudio.markdown, /Still unpriced/);
+      assert.doesNotMatch(handoffFromStudio.markdown, /Homeowner brief/);
       assert.match(handoffFromStudio.markdown, /Reading chair.*quantity 2.*total \$251\.00/);
       assert.match(handoffFromStudio.markdown, /Striped rug.*quantity unknown.*not priced/);
       assert.deepEqual(revised.snapshot.items, snapshot.items);
@@ -345,6 +349,44 @@ test(
           'stale',
           'a newer studio revision invalidates the scope based on the prior design',
         );
+        const catalog = new CatalogStore(db);
+        await catalog.importBatch(retailInspoCatalog);
+        const measured = structuredClone(snapshot);
+        measured.basis = 'owner-studio';
+        measured.project.idea = 'Keep the existing tile.\nLeave the plumbing in place.';
+        delete measured.project.ceilingNote;
+        measured.project.rooms[0]!.size = { xFt: 6, yFt: 8 };
+        delete measured.project.rooms[0]!.sizeNote;
+        measured.picks.living.floor = 'keep';
+        delete measured.picks.living.floorStyle;
+        const priced = await saveStudioDesign(repo, images, {
+          requestId: 'fixture-design-priced-handoff',
+          projectId: saved.projectId,
+          expectedRevision: 3,
+          snapshot: measured,
+        });
+        const reopened = await readStudioDesign(repo, priced.projectId, priced.revision);
+        const request = {
+          projectId: reopened.projectId,
+          revision: reopened.revision,
+          roomId: 'living',
+          requestId: 'fixture-web-priced-handoff',
+        };
+        const exported = await prepareStudioHandoff(repo, catalog, request);
+        assert.match(
+          exported.markdown,
+          /## Homeowner brief\n\n> Keep the existing tile\.\n> Leave the plumbing in place\./,
+        );
+        assert.match(
+          exported.markdown,
+          /Clare Wall Paint.*2 × \$77\.00.*= \$154\.00.*observed 2026-10-30/,
+        );
+        assert.match(exported.markdown, /Product listing.*https:\/\/www\.clare\.com/);
+        assert.match(
+          exported.markdown,
+          /Still unpriced[\s\S]*Repair holes and damage before painting[\s\S]*Labor and installation/i,
+        );
+        assert.deepEqual(await prepareStudioHandoff(repo, catalog, request), exported);
       } finally {
         await mcp.close();
         await server.close();

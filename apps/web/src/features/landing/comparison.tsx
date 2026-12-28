@@ -98,7 +98,7 @@ export function Comparison() {
           <ul>
             <li>Photo design concepts</li>
             <li>Paint & floor estimates</li>
-            <li>Editable 3D furniture</li>
+            <li>Itemized buy lists &amp; work plans</li>
             <li>Your agent over MCP</li>
           </ul>
         </div>

@@ -9,8 +9,8 @@ export function ProductDemo() {
         </h2>
         <p>
           From a real room to a renovation plan. Watch how RenovAgent brings together AI
-          visualization, 3D layouts, material estimates, and practical planning tools to help you
-          explore what’s possible before you build.
+          visualization, material estimates, and practical planning tools to help you explore what’s
+          possible before you build.
         </p>
       </div>
       <a

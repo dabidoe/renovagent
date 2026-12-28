@@ -120,7 +120,6 @@ export function RoomDiagram({
             >
               Save drawing · PNG
             </a>
-            <span>Arrange objects in Furnishings to update this drawing.</span>
           </div>
         </>
       ) : (
