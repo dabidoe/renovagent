@@ -48,8 +48,11 @@ test('a bare public domain, as hosts display it, means https', () => {
   const h = hostingConfigFromEnv({
     RENOVAGENT_HOST: '0.0.0.0',
     RENOVAGENT_PUBLIC_URL: ' renovagent.up.railway.app ',
+    RENOVAGENT_EXTRA_HOSTS: 'api-origin.up.railway.app',
   });
   assert.equal(h.publicUrl?.origin, 'https://renovagent.up.railway.app');
+  assert.ok(trustedHost(h, 4000, 'api-origin.up.railway.app'));
+  assert.ok(!trustedHost(h, 4000, 'other.up.railway.app'));
 });
 
 test('unsafe hosting settings refuse to start', () => {

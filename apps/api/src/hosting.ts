@@ -12,6 +12,7 @@ export type HostingConfig = {
   listenPort: number;
   publicUrl?: URL;
   staticDir?: string;
+  extraHosts?: string[];
 };
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -36,11 +37,16 @@ export function hostingConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Host
   if (!LOOPBACK.has(listenHost) && !publicUrl)
     throw new Error('Listening beyond loopback needs RENOVAGENT_PUBLIC_URL');
   const staticDir = env.RENOVAGENT_STATIC_DIR ? resolve(env.RENOVAGENT_STATIC_DIR) : undefined;
+  const extraHosts = (env.RENOVAGENT_EXTRA_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
   return {
     listenHost,
     listenPort,
     ...(publicUrl ? { publicUrl } : {}),
     ...(staticDir ? { staticDir } : {}),
+    ...(extraHosts.length ? { extraHosts } : {}),
   };
 }
 
@@ -63,7 +69,8 @@ export function trustedOrigins(h: HostingConfig, port: number) {
 
 export function trustedHost(h: HostingConfig, port: number, host: string) {
   if (new RegExp(`^(127\\.0\\.0\\.1|localhost):(${port}|8741)$`).test(host)) return true;
-  return Boolean(h.publicUrl && host === h.publicUrl.host);
+  if (h.publicUrl && host === h.publicUrl.host) return true;
+  return Boolean(h.extraHosts?.includes(host.toLowerCase()));
 }
 
 // Secure cookies whenever the public origin is https (TLS ends at the host's proxy).
