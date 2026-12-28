@@ -70,15 +70,18 @@ export function MaterialSwapsPanel({
   floorSqFt,
   addedNames,
   onAddSwap,
+  onTryInPhoto,
 }: {
   roomTitle: string;
   floorSqFt: number | null;
   addedNames: Set<string>;
   onAddSwap: (item: StudioItem) => void;
+  onTryInPhoto?: (item: MaterialSwapItem) => void;
 }) {
   const [slot, setSlot] = useState<MaterialSwapSlot>('floor');
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [includeWholesale, setIncludeWholesale] = useState(false);
   const [swaps, setSwaps] = useState<MaterialSwapItem[]>([]);
   const [counts, setCounts] = useState<Partial<Record<MaterialSwapSlot, number>>>({});
   const [loading, setLoading] = useState(true);
@@ -96,6 +99,7 @@ export function MaterialSwapsPanel({
     setError(null);
     const params = new URLSearchParams({ slot, limit: '24' });
     if (debounced) params.set('q', debounced);
+    if (includeWholesale) params.set('includeWholesale', '1');
     fetch(`/api/materials/swaps?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Materials catalog unavailable (${res.status})`);
@@ -119,7 +123,7 @@ export function MaterialSwapsPanel({
       active = false;
       controller.abort();
     };
-  }, [slot, debounced]);
+  }, [slot, debounced, includeWholesale]);
 
   return (
     <div className="pf-swaps">
@@ -136,14 +140,24 @@ export function MaterialSwapsPanel({
               : ` · add room dimensions for pack counts`}
           </p>
         </div>
-        <input
-          type="search"
-          className="pf-swaps-search"
-          aria-label="Search real materials by brand, SKU, or seller"
-          placeholder="Search brand, SKU, seller…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="pf-swaps-controls">
+          <input
+            type="search"
+            className="pf-swaps-search"
+            aria-label="Search real materials by brand, SKU, or seller"
+            placeholder="Search brand, SKU, seller…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <label className="pf-swaps-wholesale">
+            <input
+              type="checkbox"
+              checked={includeWholesale}
+              onChange={(e) => setIncludeWholesale(e.target.checked)}
+            />
+            Include wholesale
+          </label>
+        </div>
       </div>
 
       <div className="pf-swaps-slots" role="tablist" aria-label="Material swap category">
@@ -196,6 +210,10 @@ export function MaterialSwapsPanel({
                       {item.seller}
                       {item.sku ? ` · SKU ${item.sku}` : ''}
                       {item.observationDate ? ` · observed ${item.observationDate}` : ''}
+                      {item.evidenceStatus === 'recheck' ? ' · price needs recheck' : ''}
+                      {item.evidenceStatus === 'advertised-wholesale'
+                        ? ' · wholesale container'
+                        : ''}
                     </span>
                   </div>
                   {!!specBits.length && (
@@ -226,6 +244,15 @@ export function MaterialSwapsPanel({
                   </div>
 
                   <div className="pf-swap-actions">
+                    {onTryInPhoto && (
+                      <button
+                        type="button"
+                        className="pf-swap-try"
+                        onClick={() => onTryInPhoto(item)}
+                      >
+                        Try in photo
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pf-swap-add"

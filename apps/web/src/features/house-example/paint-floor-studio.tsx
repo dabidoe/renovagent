@@ -34,7 +34,7 @@ import { InspiredView, InspoPanel, stylingDraft, type StylingDraft } from './ins
 import { RoomPlan, type StudioHandoff } from './room-plan.js';
 import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
-import { MaterialSwapsPanel } from './material-swaps.js';
+import { MaterialSwapsPanel, type MaterialSwapItem } from './material-swaps.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1306,6 +1306,35 @@ export function PaintFloorStudio({
     });
   const [toolsOpen, setToolsOpen] = useState(false);
   const [finishTool, setFinishTool] = useState<'paint' | 'floor' | 'swaps' | null>(null);
+  const [swapPrompt, setSwapPrompt] = useState<{
+    id: number;
+    text: string;
+    mode: 'refresh' | 'furnish';
+  } | null>(null);
+  const swapPromptSeq = useRef(0);
+  const tryMaterialInPhoto = (item: MaterialSwapItem) => {
+    const specBits = [item.specs.product_type, item.specs.material, item.specs.dimensions]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(', ');
+    const detail = specBits ? ` (${specBits})` : '';
+    const lead =
+      item.slot === 'floor'
+        ? `Replace the floor with ${item.title}${detail}. Keep existing walls, furniture, and room layout.`
+        : item.slot === 'tile'
+          ? `Update the tile surface to ${item.title}${detail}. Keep existing fixtures and room layout.`
+          : item.slot === 'countertop'
+            ? `Replace the countertop with ${item.title}${detail}. Keep existing cabinetry and room layout.`
+            : item.slot === 'fixture'
+              ? `Swap the fixture to ${item.title}${detail}. Keep existing room layout and finishes.`
+              : item.slot === 'lighting'
+                ? `Update the lighting to ${item.title}${detail}. Keep existing room layout and finishes.`
+                : `Replace the door or window with ${item.title}${detail}. Keep existing walls and room layout.`;
+    swapPromptSeq.current += 1;
+    setSwapPrompt({ id: swapPromptSeq.current, text: lead.slice(0, 300), mode: 'refresh' });
+    setFinishTool(null);
+    setInspector('design');
+    showTools();
+  };
   const [comparisonTarget, setComparisonTarget] = useState('finishes');
   const [comparisonBase, setComparisonBase] = useState('original');
   const compareRendered = comparisonTarget !== 'finishes';
@@ -2882,6 +2911,7 @@ export function PaintFloorStudio({
                         [room.id]: [...(current[room.id] ?? []), item].slice(0, 100),
                       }));
                     }}
+                    onTryInPhoto={tryMaterialInPhoto}
                   />
                 </div>
               )}
@@ -2957,6 +2987,7 @@ export function PaintFloorStudio({
               designItems={items[room.id] ?? []}
               initialBrief={project.idea}
               sampleRoom={sample}
+              swapPrompt={swapPrompt}
               currentColor={pick.color}
               basePhotoSrc={shownImage?.src || room.photo.src}
               floorPending={!!missing && !!renderFloor}

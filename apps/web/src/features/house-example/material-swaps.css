@@ -32,6 +32,13 @@
   text-decoration: underline;
 }
 
+.pf-swaps-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .pf-swaps-search {
   min-width: 210px;
   flex: 1 1 210px;
@@ -42,6 +49,16 @@
   font: inherit;
   font-size: 13px;
   background: #fff;
+}
+
+.pf-swaps-wholesale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pf-muted, #5c6370);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .pf-swaps-slots {
@@ -172,6 +189,23 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.pf-swap-try {
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(20, 26, 36, 0.18);
+  background: #fff;
+  color: #141a24;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-swap-try:hover {
+  border-color: var(--pf-accent, #0866ff);
+  color: var(--pf-accent, #0866ff);
 }
 
 .pf-swap-add {

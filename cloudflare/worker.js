@@ -1,8 +1,8 @@
 const SLOT_CATEGORIES = {
   floor: ['flooring', 'waterproof-lvp', 'waterproof-lvp-import'],
-  tile: ['porcelain', 'gauged-panels'],
-  countertop: ['slabs', 'prefab-countertops'],
-  fixture: ['plumbing-fixtures', 'bath-fixtures'],
+  tile: ['porcelain', 'gauged-panels', 'tile-setting'],
+  countertop: ['slabs', 'prefab-countertops', 'decorative-surfaces'],
+  fixture: ['plumbing-fixtures', 'bath-fixtures', 'cabinetry', 'cabinet-hardware', 'appliances'],
   lighting: ['recessed-lighting', 'lighting'],
   'door-window': ['doors-windows'],
 };
@@ -43,6 +43,7 @@ async function handleMaterialSwaps(url, env) {
 
   const slotParam = (url.searchParams.get('slot') || 'floor').trim().toLowerCase();
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const includeWholesale = url.searchParams.get('includeWholesale') === '1';
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 40) || 40));
 
   const targetCategories =
@@ -54,9 +55,14 @@ async function handleMaterialSwaps(url, env) {
     );
   }
 
+  const wholesaleClause = includeWholesale
+    ? ''
+    : ` AND category <> 'waterproof-lvp-import' AND COALESCE(evidence_status, '') <> 'advertised-wholesale'`;
+  const activeClause = `COALESCE(availability, 'unknown') <> 'unavailable' AND COALESCE(evidence_status, '') NOT IN ('unavailable', 'stale')${wholesaleClause}`;
+
   const placeholders = targetCategories.map(() => '?').join(', ');
   const params = [...targetCategories];
-  let where = `category IN (${placeholders}) AND COALESCE(availability, 'unknown') <> 'unavailable'`;
+  let where = `category IN (${placeholders}) AND ${activeClause}`;
   if (q) {
     const like = `%${q}%`;
     where += ` AND (lower(description) LIKE ? OR lower(seller) LIKE ? OR lower(sku) LIKE ? OR lower(COALESCE(specs_json, '')) LIKE ?)`;
@@ -80,7 +86,7 @@ async function handleMaterialSwaps(url, env) {
       `SELECT category, COUNT(*) AS n
        FROM material_listing_specs
        WHERE category IN (${ALL_SWAP_CATEGORIES.map(() => '?').join(', ')})
-         AND COALESCE(availability, 'unknown') <> 'unavailable'
+         AND ${activeClause}
        GROUP BY category`,
     )
       .bind(...ALL_SWAP_CATEGORIES)

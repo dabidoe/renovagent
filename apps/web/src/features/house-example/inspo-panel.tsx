@@ -134,6 +134,7 @@ export function InspoPanel({
   designItems = [],
   initialBrief,
   sampleRoom,
+  swapPrompt,
   onIdeaLayout,
   onPaint,
   onRestyled,
@@ -151,6 +152,7 @@ export function InspoPanel({
   designItems?: StudioItem[];
   initialBrief?: string;
   sampleRoom?: SampleRoom;
+  swapPrompt?: { id: number; text: string; mode: 'refresh' | 'furnish' } | null;
   onIdeaLayout?: (assets: StudioAssetId[]) => void;
   onPaint: (color: WallColor) => void;
   onRestyled: (src: string, finishSignature?: string) => void;
@@ -178,6 +180,14 @@ export function InspoPanel({
   const [changes, setChanges] = useState<Change[]>(draft?.changes ?? []);
   const file = useRef<HTMLInputElement>(null);
   const briefInput = useRef<HTMLTextAreaElement>(null);
+  const lastSwapId = useRef(0);
+  useEffect(() => {
+    if (!swapPrompt || swapPrompt.id === lastSwapId.current) return;
+    lastSwapId.current = swapPrompt.id;
+    setBrief(swapPrompt.text);
+    setMode(swapPrompt.mode);
+    requestAnimationFrame(() => briefInput.current?.focus());
+  }, [swapPrompt]);
   const signature = studioStylingSignature({
     inspo,
     borrow: [...borrow],
