@@ -1,0 +1,18 @@
+{
+  "name": "renovagent",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-28",
+  "assets": {
+    "directory": "./dist",
+  },
+  "vars": {
+    "API_ORIGIN": "https://api-production-9a51eaba.up.railway.app",
+  },
+  "d1_databases": [
+    {
+      "binding": "MATERIALS_DB",
+      "database_name": "tristate-materials",
+      "database_id": "06c4130b-1aa9-4630-9720-5f3fcdbdbe94",
+    },
+  ],
+}

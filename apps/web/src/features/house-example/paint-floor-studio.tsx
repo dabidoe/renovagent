@@ -34,6 +34,7 @@ import { InspiredView, InspoPanel, stylingDraft, type StylingDraft } from './ins
 import { RoomPlan, type StudioHandoff } from './room-plan.js';
 import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
+import { MaterialSwapsPanel } from './material-swaps.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1304,7 +1305,7 @@ export function PaintFloorStudio({
       block: 'start',
     });
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [finishTool, setFinishTool] = useState<'paint' | 'floor' | null>(null);
+  const [finishTool, setFinishTool] = useState<'paint' | 'floor' | 'swaps' | null>(null);
   const [comparisonTarget, setComparisonTarget] = useState('finishes');
   const [comparisonBase, setComparisonBase] = useState('original');
   const compareRendered = comparisonTarget !== 'finishes';
@@ -2789,6 +2790,17 @@ export function PaintFloorStudio({
                 </button>
                 <button
                   type="button"
+                  aria-expanded={finishTool === 'swaps'}
+                  aria-controls="preview-swaps-panel"
+                  onClick={() => {
+                    setFinishTool(finishTool === 'swaps' ? null : 'swaps');
+                    setToolsOpen(false);
+                  }}
+                >
+                  Material swaps
+                </button>
+                <button
+                  type="button"
                   aria-expanded={toolsOpen && inspector === 'design'}
                   aria-controls="room-design-controls"
                   onClick={() => {
@@ -2849,6 +2861,28 @@ export function PaintFloorStudio({
                   aria-label="Preview floor selector"
                 >
                   {floorControls}
+                </div>
+              )}
+              {finishTool === 'swaps' && (
+                <div
+                  id="preview-swaps-panel"
+                  className="pf-finish-popover"
+                  role="region"
+                  aria-label="Real material swaps"
+                >
+                  <MaterialSwapsPanel
+                    roomTitle={room.title}
+                    floorSqFt={room.size ? room.size.xFt * room.size.yFt : null}
+                    addedNames={
+                      new Set((items[room.id] ?? []).map((i) => i.name.trim().toLowerCase()))
+                    }
+                    onAddSwap={(item) => {
+                      setItems((current) => ({
+                        ...current,
+                        [room.id]: [...(current[room.id] ?? []), item].slice(0, 100),
+                      }));
+                    }}
+                  />
                 </div>
               )}
             </section>
