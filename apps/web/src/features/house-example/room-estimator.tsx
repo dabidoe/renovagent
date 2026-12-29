@@ -19,11 +19,28 @@ export type EstimatorLine = {
   url?: string;
 };
 
+type PaintSheen = 'Flat' | 'Eggshell' | 'Satin' | 'Semi-gloss';
+type PaintGrade = 'builder' | 'standard' | 'premium';
+
+const PAINT_GRADES: Record<PaintGrade, { label: string; usdPerGal: number; note: string }> = {
+  builder: { label: 'Builder (~$34/gal)', usdPerGal: 34, note: 'Economy interior latex' },
+  standard: { label: 'Standard (~$52/gal)', usdPerGal: 52, note: 'Mid-grade washable acrylic' },
+  premium: {
+    label: 'Premium / Bath (~$74/gal)',
+    usdPerGal: 74,
+    note: 'High-hide / moisture-resistant bath & kitchen',
+  },
+};
+
 type EstimatorDraft = {
   doors: number;
   windows: number;
   countertopLf: number;
   tileWallSqFt: number;
+  paintSheen: PaintSheen;
+  paintGrade: PaintGrade;
+  includePrimer: boolean;
+  includeCeilingPaint: boolean;
   laborMode: 'flat' | 'sqft';
   laborValue: string;
   taxPct: number;
@@ -36,6 +53,10 @@ const DEFAULT_DRAFT: EstimatorDraft = {
   windows: 2,
   countertopLf: 0,
   tileWallSqFt: 0,
+  paintSheen: 'Eggshell',
+  paintGrade: 'standard',
+  includePrimer: false,
+  includeCeilingPaint: false,
   laborMode: 'sqft',
   laborValue: '',
   taxPct: 0,
@@ -104,6 +125,8 @@ export function RoomEstimator({
     }
   });
   const [roughOpen, setRoughOpen] = useState(false);
+  const [paintSpecOpen, setPaintSpecOpen] = useState(false);
+  const [paintAdded, setPaintAdded] = useState(false);
   const [roughTab, setRoughTab] = useState<'plumbing' | 'electrical' | 'framing' | 'demo-permit'>(
     'plumbing',
   );
@@ -163,6 +186,13 @@ export function RoomEstimator({
   const openingDeduction = draft.doors * 21 + draft.windows * 15;
   const netWallSqFt = grossWallSqFt ? Math.max(0, grossWallSqFt - openingDeduction) : null;
   const netPaintGallons = netWallSqFt ? Math.max(1, Math.ceil((netWallSqFt * 2) / 350)) : null;
+  const primerGallons = netWallSqFt ? Math.max(1, Math.ceil(netWallSqFt / 350)) : null;
+  const ceilingGallons = floorSqFt ? Math.max(1, Math.ceil((floorSqFt * 2) / 350)) : null;
+  const paintGradeSpec = PAINT_GRADES[draft.paintGrade] ?? PAINT_GRADES.standard;
+  const paintSpecTotalUsd =
+    (netPaintGallons ? netPaintGallons * paintGradeSpec.usdPerGal : 0) +
+    (draft.includePrimer && primerGallons ? primerGallons * 32 : 0) +
+    (draft.includeCeilingPaint && ceilingGallons ? ceilingGallons * 36 : 0);
   const countertopSqFt = draft.countertopLf > 0 ? +(draft.countertopLf * 2.125).toFixed(1) : 0;
   const tileWallWithWaste = draft.tileWallSqFt > 0 ? Math.ceil(draft.tileWallSqFt * 1.1) : 0;
 
@@ -453,6 +483,187 @@ export function RoomEstimator({
             }
           />
         </label>
+      </div>
+
+      <div className="pf-rough-section">
+        <button
+          type="button"
+          className="pf-rough-toggle"
+          aria-expanded={paintSpecOpen}
+          onClick={() => setPaintSpecOpen((v) => !v)}
+        >
+          <span>
+            {paintSpecOpen ? '▾' : '▸'} Paint style &amp; grade{' '}
+            <small>
+              ({draft.paintSheen} · {paintGradeSpec.label}
+              {draft.includePrimer ? ' + primer' : ''}
+              {draft.includeCeilingPaint ? ' + ceiling' : ''})
+            </small>
+          </span>
+          <strong>
+            {paintSpecTotalUsd > 0 ? money(Math.round(paintSpecTotalUsd * 100)) : 'Needs size'}
+          </strong>
+        </button>
+
+        {paintSpecOpen && (
+          <div className="pf-rough-body">
+            <div className="pf-rough-panel">
+              <div className="pf-soft-row">
+                <span className="pf-soft-label">Finish / sheen</span>
+                <div className="pf-pill-group" role="group" aria-label="Paint sheen">
+                  {(['Flat', 'Eggshell', 'Satin', 'Semi-gloss'] as const).map((sheen) => (
+                    <button
+                      key={sheen}
+                      type="button"
+                      aria-pressed={draft.paintSheen === sheen}
+                      onClick={() => setDraft((d) => ({ ...d, paintSheen: sheen }))}
+                    >
+                      {sheen}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="pf-soft-row">
+                <span className="pf-soft-label">Paint grade</span>
+                <div className="pf-pill-group" role="group" aria-label="Paint grade">
+                  {(Object.keys(PAINT_GRADES) as PaintGrade[]).map((grade) => (
+                    <button
+                      key={grade}
+                      type="button"
+                      aria-pressed={draft.paintGrade === grade}
+                      onClick={() => setDraft((d) => ({ ...d, paintGrade: grade }))}
+                    >
+                      {PAINT_GRADES[grade].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="pf-rough-tabs">
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.includePrimer}
+                    onChange={(e) => setDraft((d) => ({ ...d, includePrimer: e.target.checked }))}
+                  />
+                  Include primer (1 coat, ~$32/gal)
+                </label>
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.includeCeilingPaint}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, includeCeilingPaint: e.target.checked }))
+                    }
+                  />
+                  Include flat ceiling paint (~$36/gal)
+                </label>
+              </div>
+            </div>
+
+            {netPaintGallons ? (
+              <ul className="pf-rough-lines">
+                <li>
+                  <div>
+                    <strong>
+                      Interior wall paint — {draft.paintSheen} ({paintGradeSpec.note})
+                    </strong>
+                    <span>
+                      {' '}
+                      · {netPaintGallons} gal (2 coats) · Rough allowance (${paintGradeSpec.usdPerGal}
+                      /gal)
+                    </span>
+                  </div>
+                  <div className="pf-rough-line-cost">
+                    <strong>{money(netPaintGallons * paintGradeSpec.usdPerGal * 100)}</strong>
+                  </div>
+                </li>
+                {draft.includePrimer && primerGallons && (
+                  <li>
+                    <div>
+                      <strong>Interior wall primer</strong>
+                      <span> · {primerGallons} gal (1 coat) · Rough allowance ($32/gal)</span>
+                    </div>
+                    <div className="pf-rough-line-cost">
+                      <strong>{money(primerGallons * 32 * 100)}</strong>
+                    </div>
+                  </li>
+                )}
+                {draft.includeCeilingPaint && ceilingGallons && (
+                  <li>
+                    <div>
+                      <strong>Flat white ceiling paint</strong>
+                      <span> · {ceilingGallons} gal (2 coats) · Rough allowance ($36/gal)</span>
+                    </div>
+                    <div className="pf-rough-line-cost">
+                      <strong>{money(ceilingGallons * 36 * 100)}</strong>
+                    </div>
+                  </li>
+                )}
+              </ul>
+            ) : (
+              <p className="pf-rough-note">
+                Enter room width and length above to auto-calculate paint gallons.
+              </p>
+            )}
+
+            <div className="pf-rough-foot">
+              <small>
+                Rough paint grade allowances — choose sheen &amp; moisture grade for checkout
+                pricing.
+              </small>
+              {onAddItems && netPaintGallons && (
+                <button
+                  type="button"
+                  className="pf-est-btn is-primary"
+                  onClick={() => {
+                    const paintItems: StudioItem[] = [
+                      {
+                        id: crypto.randomUUID(),
+                        name: `Interior wall paint — ${draft.paintSheen} (${paintGradeSpec.note}, 1 gal)`,
+                        category: 'other',
+                        action: 'add',
+                        quantity: netPaintGallons,
+                        unitAllowanceMinor: paintGradeSpec.usdPerGal * 100,
+                        allowanceSource: 'owner',
+                      },
+                      ...(draft.includePrimer && primerGallons
+                        ? [
+                            {
+                              id: crypto.randomUUID(),
+                              name: 'Interior wall primer (1 gal)',
+                              category: 'other' as const,
+                              action: 'add' as const,
+                              quantity: primerGallons,
+                              unitAllowanceMinor: 3200,
+                              allowanceSource: 'owner' as const,
+                            },
+                          ]
+                        : []),
+                      ...(draft.includeCeilingPaint && ceilingGallons
+                        ? [
+                            {
+                              id: crypto.randomUUID(),
+                              name: 'Flat white ceiling paint (1 gal)',
+                              category: 'other' as const,
+                              action: 'add' as const,
+                              quantity: ceilingGallons,
+                              unitAllowanceMinor: 3600,
+                              allowanceSource: 'owner' as const,
+                            },
+                          ]
+                        : []),
+                    ];
+                    onAddItems(paintItems);
+                    setPaintAdded(true);
+                    setTimeout(() => setPaintAdded(false), 3000);
+                  }}
+                >
+                  {paintAdded ? 'Added to room budget ✓' : '+ Add paint to budget'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="pf-rough-section">
