@@ -1,8 +1,8 @@
 .studio-preview {
-  --pf-soft: #edf1f5;
-  --pf-muted: #64748b;
-  --pf-line: #dce4ed;
-  color: #142038;
+  --pf-soft: #f0eee8;
+  --pf-muted: #5c5a54;
+  --pf-line: #e2dfd7;
+  color: #161614;
 }
 .studio-preview-heading {
   display: flex;
@@ -26,14 +26,14 @@
 }
 .studio-preview-shell {
   overflow: hidden;
-  border: 1px solid #dce4ed;
-  border-radius: 22px;
+  border: 1px solid #e2dfd7;
+  border-radius: 20px;
   background: #fff;
-  box-shadow: 0 24px 70px #1420380d;
+  box-shadow: 0 20px 56px rgba(22, 22, 20, 0.06);
 }
 .studio-preview-toolbar {
-  padding: 18px 24px;
-  background: #142038;
+  padding: 16px 24px;
+  background: #161614;
   color: #fff;
   display: flex;
   justify-content: space-between;
@@ -51,11 +51,11 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #91b4ff;
+  background: #9db0a5;
 }
 .studio-preview-toolbar small,
 .studio-preview-size {
-  color: #b5c2d8;
+  color: #b7b5ae;
   font-size: 11px;
 }
 .studio-preview-size {
@@ -112,7 +112,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .studio-preview button:focus-visible {
-  outline: 2px solid #0866ff;
+  outline: 2px solid #1f3a2e;
   outline-offset: 3px;
 }
 .studio-preview-view button {
@@ -192,8 +192,8 @@
   filter: drop-shadow(0 1px 2px #142038);
 }
 .studio-preview-colors button[aria-pressed='true'] {
-  border-color: #0866ff;
-  box-shadow: 0 0 0 2px #0866ff20;
+  border-color: #1f3a2e;
+  box-shadow: 0 0 0 2px #1f3a2e20;
 }
 .studio-preview-floors {
   display: grid;
@@ -209,9 +209,9 @@
   color: #475569;
 }
 .studio-preview-floors button[aria-pressed='true'] {
-  border-color: #0866ff;
-  color: #0866ff;
-  box-shadow: 0 0 0 1px #0866ff;
+  border-color: #1f3a2e;
+  color: #1f3a2e;
+  box-shadow: 0 0 0 1px #1f3a2e;
 }
 .studio-preview-floors img {
   display: block;
@@ -242,8 +242,8 @@
 }
 .studio-preview-material button[aria-pressed='true'] {
   background: #eff5ff;
-  border-color: #0866ff;
-  color: #0866ff;
+  border-color: #1f3a2e;
+  color: #1f3a2e;
 }
 .studio-preview-cost {
   border-top: 1px solid #e2e8f0;
@@ -298,7 +298,7 @@
   padding: 12px 16px;
   border: 0;
   border-radius: 8px;
-  background: #0866ff;
+  background: #1f3a2e;
   color: #fff;
   font-size: 12px !important;
 }
@@ -435,4 +435,18 @@
   .studio-preview .pf-tag {
     top: 72px;
   }
+}
+
+.studio-preview-controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+}
+.studio-preview-open {
+  background: #1f3a2e;
+  border-color: #1f3a2e;
+}
+.studio-preview-open:hover:not(:disabled) {
+  background: #162b22;
 }

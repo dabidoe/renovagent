@@ -53,8 +53,8 @@
   cursor: pointer;
 }
 .prompt-modal-account > a {
-  border-color: #0866ff;
-  background: #0866ff;
+  border-color: #1f3a2e;
+  background: #1f3a2e;
   color: #fff;
 }
 .prompt-brand {
@@ -383,7 +383,7 @@
   width: 100%;
   min-height: 48px;
   margin: 0;
-  background: #0866ff;
+  background: #1f3a2e;
 }
 .prompt-workspace .prompt-projects-dialog .prompt-new-project:hover:not(:disabled) {
   background: #0056db;

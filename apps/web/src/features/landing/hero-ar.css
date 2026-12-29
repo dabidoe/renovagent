@@ -45,8 +45,8 @@
     stroke 0.2s;
 }
 .ar-object.is-active {
-  fill: #0866ff2e;
-  stroke: #8cc1ff;
+  fill: #1f3a2e38;
+  stroke: #c7dbd0;
   stroke-width: 2;
 }
 .hero-ar-controls {
@@ -74,7 +74,7 @@
   height: 10px;
   flex: none;
   background: #fff;
-  border: 2px solid #0866ff;
+  border: 2px solid #1f3a2e;
   border-radius: 50%;
   box-shadow: 0 0 0 4px #ffffff50;
 }
@@ -87,7 +87,7 @@
   white-space: nowrap;
 }
 .hero-ar-target[aria-pressed='true'] > b {
-  background: #0866ff;
+  background: #1f3a2e;
 }
 .hero-ar-card {
   position: absolute;
@@ -98,7 +98,7 @@
   background: #fffffff2;
   backdrop-filter: blur(12px);
   border: 1px solid #ffffff;
-  border-left: 2px solid #0866ff;
+  border-left: 2px solid #1f3a2e;
   border-radius: 7px;
   color: #142038;
   box-shadow: 0 6px 30px #0713211a;
@@ -125,8 +125,8 @@
   cursor: pointer;
 }
 .hero-ar-tabs button[aria-pressed='true'] {
-  background: #0866ff;
-  border-color: #0866ff;
+  background: #1f3a2e;
+  border-color: #1f3a2e;
   color: #fff;
 }
 .hero-ar-card-heading {

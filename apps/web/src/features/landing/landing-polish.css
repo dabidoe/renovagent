@@ -269,13 +269,13 @@
 .agent-connection-links .landing-source-link {
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid #0866ff;
+  border: 1px solid #1f3a2e;
   border-radius: 999px;
   font-size: 14px;
   font-weight: 500;
 }
 .agent-connection-links .landing-source-link:first-child {
-  background: #0866ff;
+  background: #1f3a2e;
   color: #fff;
 }
 .agent-connection-links .landing-source-link:hover {

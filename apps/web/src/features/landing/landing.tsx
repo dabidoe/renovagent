@@ -6,7 +6,6 @@ import './landing-v2.css';
 import { Comparison } from './comparison.js';
 import { HeroScene } from './hero-scene.js';
 import { StudioPreview } from './studio-preview.js';
-import { ProductDemo } from './product-demo.js';
 import { StudioStory, AgentConnection } from './landing-story.js';
 import './hero-scene.css';
 import './product-experience.css';
@@ -83,26 +82,19 @@ export function Landing({
               </button>
             </div>
           </form>
-          {/* "Start a project" opens the studio; these are the two other ways in. */}
+          {/* "Start a project" opens the studio; keep hero secondary actions quiet and clear. */}
           <p className="hero-paint-line">
             <button type="button" onClick={onExamples}>
-              Try studio <Glyph name="right" />
+              Explore studio examples <Glyph name="right" />
             </button>
-            <a href="#connect">
-              <img
-                src={new URL('../../assets/brand/muse-app-icon.png', import.meta.url).href}
-                alt=""
-                width={20}
-                height={20}
-              />
-              Connect Muse or your agent <Glyph name="right" />
+            <a href="https://materials.renovagent.app" target="_blank" rel="noreferrer">
+              Browse materials index <Glyph name="right" />
             </a>
           </p>
         </div>
       </section>
 
       <StudioPreview onOpen={onExamples} busy={busy} />
-      <ProductDemo />
       <StudioStory onOwnProject={onOwnProject} onDirection={onDirection} busy={busy} />
       <AgentConnection />
       <Comparison />

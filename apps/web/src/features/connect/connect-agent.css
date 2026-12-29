@@ -4,7 +4,7 @@
   --ca-muted: #64748b;
   --ca-line: #e2e8f0;
   --ca-soft: #f1f5f9;
-  --ca-accent: #0866ff;
+  --ca-accent: #1f3a2e;
   width: 100%;
   max-width: 1120px;
   min-width: 0;
@@ -75,7 +75,7 @@
   height: 28px;
   border-radius: 50%;
   background: #edf3ff;
-  color: #0866ff;
+  color: #1f3a2e;
   font-size: 12px;
   font-weight: 600;
 }
@@ -217,7 +217,7 @@
 .ca a:focus-visible,
 .ca summary:focus-visible,
 .ca input:focus-visible {
-  outline: 2px solid #0866ff;
+  outline: 2px solid #1f3a2e;
   outline-offset: 3px;
 }
 .ca-make {
@@ -331,7 +331,7 @@
   border-radius: 999px;
   background: #edf3ff;
   font-size: 11px;
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .ca-dev p {
   margin: 0;

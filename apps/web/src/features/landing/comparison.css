@@ -95,7 +95,7 @@
   margin-left: 4px;
 }
 .price-rung.is-renovagent strong {
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .price-rung > a {
   min-height: 32px;
@@ -108,7 +108,7 @@
   margin-top: 8px;
 }
 .price-rung > a:hover {
-  color: #0866ff;
+  color: #1f3a2e;
   text-decoration: underline;
 }
 .comparison-included {
@@ -138,7 +138,7 @@
 }
 .comparison-included li::before {
   content: '✓';
-  color: #0866ff;
+  color: #1f3a2e;
   margin-right: 7px;
 }
 .comparison-basis {

@@ -14,7 +14,7 @@
   text-align: left;
 }
 .photo-picker-add > .glyph {
-  color: #0866ff;
+  color: #1f3a2e;
   width: 24px;
   height: 24px;
 }
@@ -123,7 +123,7 @@
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: #0866ff;
+  background: #1f3a2e;
   color: white;
   font-size: 10px;
 }

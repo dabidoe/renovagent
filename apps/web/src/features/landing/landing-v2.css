@@ -1,15 +1,8 @@
 /* Public landing only: a consistent drawing field and compact launch surface. */
 .prompt-workspace.is-landing {
-  --landing-blue: #0866ff;
+  --landing-blue: #1f3a2e;
 }
-.prompt-workspace.is-landing::before {
-  background-image:
-    linear-gradient(rgb(59 130 246 / 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(59 130 246 / 0.045) 1px, transparent 1px);
-  background-size: 40px 40px;
-  background-position: center top;
-  mask-image: none;
-}
+.prompt-workspace.is-landing::before,
 .prompt-workspace.is-landing::after {
   display: none;
 }
@@ -54,14 +47,14 @@
 }
 .is-landing .landing-nav a:hover,
 .is-landing .landing-nav button:hover {
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .is-landing .prompt-main.landing-main {
   padding: 28px 0 0;
   width: min(1180px, calc(100% - 48px));
 }
 .landing.landing-v2 {
-  --v2-blue: #0866ff;
+  --v2-blue: #1f3a2e;
 }
 .landing.landing-v2 [hidden] {
   display: none !important;
@@ -74,7 +67,7 @@
   margin: 8px 0 16px;
 }
 .landing.landing-v2 em {
-  color: #0866ff;
+  color: #1f3a2e;
   font-style: normal;
   background: none;
   -webkit-text-fill-color: currentColor;
@@ -85,7 +78,7 @@
 .landing.landing-v2 summary:focus-visible,
 .landing-nav a:focus-visible,
 .landing-nav button:focus-visible {
-  outline: 3px solid #0866ff;
+  outline: 2px solid #1f3a2e;
   outline-offset: 4px;
 }
 .landing.landing-v2 .landing-hero {
@@ -110,7 +103,7 @@
   margin: 0;
 }
 .landing.landing-v2 .prompt-intro h1 em {
-  color: #0866ff;
+  color: #1f3a2e;
   background: none;
   -webkit-text-fill-color: currentColor;
 }
@@ -134,8 +127,8 @@
   width: 100%;
 }
 .landing.landing-v2 .launch-prompt:focus-within {
-  border-color: #0866ff;
-  box-shadow: 0 0 0 3px #0866ff12;
+  border-color: #1f3a2e;
+  box-shadow: 0 0 0 3px #1f3a2e12;
 }
 .landing.landing-v2 .launch-prompt textarea {
   display: block;
@@ -179,7 +172,7 @@
   white-space: nowrap;
   border: 0;
   border-radius: 7px;
-  background: #0866ff;
+  background: #1f3a2e;
   color: #fff;
   cursor: pointer;
   flex-shrink: 0;
@@ -332,7 +325,7 @@
   align-items: center;
   gap: 20px;
   border: 0;
-  background: #0866ff;
+  background: #1f3a2e;
   color: #fff;
   padding: 13px 17px;
   font-size: 13px;

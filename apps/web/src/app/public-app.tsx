@@ -146,9 +146,6 @@ export function PublicApp() {
           <BrandMark size={174} lockup compact={landing} tone={landing ? 'light' : 'dark'} />
         </button>
         <nav className="public-navigation" aria-label="Main navigation">
-          <a href="#connect" aria-current={hash === '#connect' ? 'page' : undefined}>
-            Connect
-          </a>
           <a
             href="#studio"
             aria-current={
@@ -158,6 +155,12 @@ export function PublicApp() {
             }
           >
             Studio
+          </a>
+          <a href="https://materials.renovagent.app" target="_blank" rel="noreferrer">
+            Materials
+          </a>
+          <a href="#connect" aria-current={hash === '#connect' ? 'page' : undefined}>
+            Connect
           </a>
           <AccountAccess />
         </nav>

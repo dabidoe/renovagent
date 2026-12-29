@@ -17,17 +17,16 @@
 }
 
 :root {
-  --brand-ink: #0f172a;
-  --brand-blue: #3b82f6;
-  /* #3b82f6 is ~3.7:1 on white; small blue text uses the darker step. */
-  --brand-blue-text: #2563eb;
-  --brand-measure: #93c5fd;
-  --paper: #f8fafc;
-  --side: #f1f5f9;
-  --line: #e2e8f0;
-  --muted: #64748b;
-  --ink: #0f172a;
-  --blue: #2563eb;
+  --brand-ink: #161614;
+  --brand-blue: #1f3a2e;
+  --brand-blue-text: #1f3a2e;
+  --brand-measure: #9db0a5;
+  --paper: #f7f6f2;
+  --side: #f0eee8;
+  --line: #e2dfd7;
+  --muted: #5c5a54;
+  --ink: #161614;
+  --blue: #1f3a2e;
   /* Existing rules use --serif for display text; it is now the display face. */
   --serif: 'Display Stop', 'Plus Jakarta Sans Variable', 'Inter Variable', system-ui, sans-serif;
   --font-display: var(--serif);
@@ -98,76 +97,20 @@
   margin-inline: auto;
 }
 
-/* Faint blueprint grid behind the landing prompt, fading out from the center */
+/* Clean warm architectural backdrop (no blueprint grid clutter). */
 .prompt-workspace {
   position: relative;
   isolation: isolate;
+  background: var(--paper);
 }
-.prompt-workspace::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  /* Drafting paper: major lines every fourth cell over a fine minor grid. */
-  background-image:
-    linear-gradient(rgb(59 130 246 / 0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(59 130 246 / 0.12) 1px, transparent 1px),
-    linear-gradient(rgb(59 130 246 / 0.065) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(59 130 246 / 0.065) 1px, transparent 1px);
-  background-size:
-    128px 128px,
-    128px 128px,
-    32px 32px,
-    32px 32px;
-  /* Parallax: --grid-shift is set from scroll (see grid-parallax.ts). */
-  background-position: center calc(var(--grid-shift, 0px));
-  /* Drafting-sheet feel: a quiet middle with only a trace of grid, the grid
-     strengthening toward the edges. */
-  mask-image: radial-gradient(
-    ellipse 62% 58% at 50% 48%,
-    rgb(0 0 0 / 0.12) 0%,
-    rgb(0 0 0 / 0.18) 45%,
-    #000 100%
-  );
-}
-/* Corner crop marks framing the page like a drawing sheet. */
-.prompt-workspace::after {
-  --mark: rgb(59 130 246 / 0.45);
-  content: '';
-  position: fixed;
-  inset: 14px;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--mark), var(--mark)) left top / 18px 1px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) left top / 1px 18px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) right top / 18px 1px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) right top / 1px 18px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) left bottom / 18px 1px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) left bottom / 1px 18px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) right bottom / 18px 1px no-repeat,
-    linear-gradient(var(--mark), var(--mark)) right bottom / 1px 18px no-repeat;
-}
-/* Every other page shares the landing's faint drafting grid instead of the
-   stronger masked one above. Corner marks stay as they were. */
-.prompt-workspace:not(.is-landing)::before {
-  background-image:
-    linear-gradient(rgb(59 130 246 / 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(59 130 246 / 0.045) 1px, transparent 1px);
-  background-size: 40px 40px;
-  background-position: center top;
-  mask-image: none;
-}
-/* Example pages hide the backdrop outright; re-enable the faint grid there. */
+.prompt-workspace::before,
+.prompt-workspace::after,
+.prompt-workspace:not(.is-landing)::before,
 .prompt-workspace.is-example-project:not(.is-landing)::before {
-  display: block;
-}
-.prompt-workspace {
-  background: transparent;
+  display: none;
 }
 body {
-  background: #fff;
+  background: var(--paper);
 }
 
 /* Actions: ink for primary, quiet outline for secondary, blue text for links */

@@ -43,7 +43,7 @@
   align-items: center;
 }
 .project-start-form legend .glyph {
-  color: #0866ff;
+  color: #1f3a2e;
   width: 17px;
   height: 17px;
 }
@@ -74,10 +74,10 @@
 .project-room-options button[aria-pressed='true'] {
   border-color: #92bdff;
   background: #edf5ff;
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .project-room-options button[aria-pressed='true'] .glyph {
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .project-start-form label {
   display: block;
@@ -141,7 +141,7 @@
 }
 .project-approach-options button[aria-pressed='true'] {
   background: #edf5ff;
-  color: #0866ff;
+  color: #1f3a2e;
   border-color: #92bdff;
 }
 .project-extra-details {
@@ -187,7 +187,7 @@
 .project-start-actions > span .glyph {
   width: 16px;
   height: 16px;
-  color: #0866ff;
+  color: #1f3a2e;
 }
 .project-start-actions button {
   padding: 12px 16px;
@@ -198,7 +198,7 @@
   display: flex;
   gap: 16px;
   align-items: center;
-  background: #0866ff;
+  background: #1f3a2e;
   color: white;
 }
 .project-start-dialog .project-start-actions .primary .glyph {

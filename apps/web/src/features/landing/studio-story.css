@@ -30,7 +30,7 @@
   box-shadow: 0 22px 65px #18386c0a;
 }
 .direction-carousel:focus-visible {
-  outline: 3px solid #0866ff;
+  outline: 3px solid #1f3a2e;
   outline-offset: 5px;
 }
 .direction-carousel button {
@@ -38,7 +38,7 @@
   cursor: pointer;
 }
 .direction-carousel button:focus-visible {
-  outline: 3px solid #0866ff;
+  outline: 3px solid #1f3a2e;
   outline-offset: -3px;
 }
 .direction-carousel .glyph {
@@ -109,7 +109,7 @@
 }
 .direction-mood {
   margin: 0 0 9px;
-  color: #0866ff;
+  color: #1f3a2e;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   font-size: 11px;
@@ -192,7 +192,7 @@
   border: 0;
   border-radius: 4px;
   background: #fff;
-  color: #0866ff;
+  color: #1f3a2e;
   font-size: 10px;
   padding: 7px 9px;
   min-height: 30px;
@@ -218,9 +218,9 @@
   padding: 12px 14px;
 }
 .direction-open {
-  background: #0866ff;
+  background: #1f3a2e;
   color: #fff;
-  border: 1px solid #0866ff;
+  border: 1px solid #1f3a2e;
   margin-top: auto;
 }
 .direction-open:hover {
@@ -264,7 +264,7 @@
 }
 .direction-options > button[aria-pressed='true'] {
   background: #fff;
-  border-color: #0866ff;
+  border-color: #1f3a2e;
   color: #142038;
   box-shadow: 0 2px 8px #18386c08;
 }

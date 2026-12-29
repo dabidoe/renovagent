@@ -24,7 +24,7 @@
 }
 
 .pf-swaps-head a {
-  color: var(--pf-accent, #0866ff);
+  color: var(--pf-accent, #1f3a2e);
   text-decoration: none;
 }
 
@@ -82,8 +82,8 @@
 }
 
 .pf-swaps-slots button[aria-selected='true'] {
-  background: var(--pf-accent, #0866ff);
-  border-color: var(--pf-accent, #0866ff);
+  background: var(--pf-accent, #1f3a2e);
+  border-color: var(--pf-accent, #1f3a2e);
   color: #fff;
 }
 
@@ -182,7 +182,7 @@
   font-style: normal;
   font-size: 11px;
   font-weight: 600;
-  color: var(--pf-accent, #0866ff);
+  color: var(--pf-accent, #1f3a2e);
 }
 
 .pf-swap-actions {
@@ -204,15 +204,15 @@
 }
 
 .pf-swap-try:hover {
-  border-color: var(--pf-accent, #0866ff);
-  color: var(--pf-accent, #0866ff);
+  border-color: var(--pf-accent, #1f3a2e);
+  color: var(--pf-accent, #1f3a2e);
 }
 
 .pf-swap-add {
   padding: 7px 11px;
   border-radius: 9px;
-  border: 1px solid var(--pf-accent, #0866ff);
-  background: var(--pf-accent, #0866ff);
+  border: 1px solid var(--pf-accent, #1f3a2e);
+  background: var(--pf-accent, #1f3a2e);
   color: #fff;
   font: inherit;
   font-size: 12px;
@@ -229,7 +229,7 @@
 
 .pf-swap-link {
   font-size: 12px;
-  color: var(--pf-accent, #0866ff);
+  color: var(--pf-accent, #1f3a2e);
   text-decoration: none;
   white-space: nowrap;
 }

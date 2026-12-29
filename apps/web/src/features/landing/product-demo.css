@@ -23,15 +23,15 @@
   border: 1px solid #dce4ed;
   border-radius: 18px;
   background: #fff;
-  color: #0866ff;
+  color: #1f3a2e;
   text-decoration: none;
   box-shadow: 0 16px 48px #1420380a;
 }
 .product-demo-video:hover {
-  border-color: #0866ff;
+  border-color: #1f3a2e;
 }
 .product-demo-video:focus-visible {
-  outline: 3px solid #0866ff;
+  outline: 3px solid #1f3a2e;
   outline-offset: 5px;
 }
 .product-demo-thumbnail {

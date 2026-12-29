@@ -158,7 +158,7 @@
   font: inherit;
 }
 .product-image-strip button[aria-pressed='true'] {
-  border-color: #0866ff;
+  border-color: #1f3a2e;
 }
 .product-image-strip img {
   width: 100%;
