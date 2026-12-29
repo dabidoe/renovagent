@@ -3110,7 +3110,7 @@ export function PaintFloorStudio({
                         sizeNote: label,
                       });
                     }}
-                    onRunQuickQuote={async (prompt, renderPreview) => {
+                    onRunQuickQuote={async (prompt, renderPreview, overrideDims) => {
                       const shaMatch = /\/design-images\/([a-f0-9]{64})/.exec(room.photo.src);
                       let sha256 = shaMatch?.[1];
                       if (!sha256) {
@@ -3128,12 +3128,15 @@ export function PaintFloorStudio({
                         })) as { sha256: string };
                         sha256 = stored.sha256;
                       }
+                      const dims = overrideDims
+                        ? { roomWidthFt: overrideDims.widthFt, roomLengthFt: overrideDims.lengthFt }
+                        : room.size
+                          ? { roomWidthFt: room.size.xFt, roomLengthFt: room.size.yFt }
+                          : {};
                       const res = (await workspaceRequest('/studio/quick-quote', {
                         sha256,
                         prompt,
-                        ...(room.size
-                          ? { roomWidthFt: room.size.xFt, roomLengthFt: room.size.yFt }
-                          : {}),
+                        ...dims,
                         renderPreview,
                       })) as QuickQuoteResult;
                       if (res.preview?.sha256) {

@@ -193,7 +193,11 @@ export function MaterialSwapsPanel({
   onAddSwap: (item: StudioItem, swap: MaterialSwapItem) => void;
   onAddKit?: (items: StudioItem[]) => void;
   onTryInPhoto?: (item: MaterialSwapItem) => void;
-  onRunQuickQuote?: (prompt: string, renderPreview: boolean) => Promise<QuickQuoteResult>;
+  onRunQuickQuote?: (
+    prompt: string,
+    renderPreview: boolean,
+    overrideDims?: { widthFt: number; lengthFt: number },
+  ) => Promise<QuickQuoteResult>;
   onApplyEstimatedSize?: (widthFt: number, lengthFt: number, label: string) => void;
 }) {
   const [slot, setSlot] = useState<MaterialSwapSlot>(initialSlot);
@@ -201,6 +205,10 @@ export function MaterialSwapsPanel({
   const [quoteBusy, setQuoteBusy] = useState<'estimate' | 'preview' | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quote, setQuote] = useState<QuickQuoteResult | null>(null);
+  const [dimsOpen, setDimsOpen] = useState(false);
+  const [dimW, setDimW] = useState('');
+  const [dimL, setDimL] = useState('');
+  const [laborOpen, setLaborOpen] = useState(false);
   useEffect(() => {
     setSlot(initialSlot);
   }, [initialSlot]);
@@ -248,14 +256,19 @@ export function MaterialSwapsPanel({
     };
   }, [slot, debounced]);
 
-  const runQuote = async (renderPreview: boolean) => {
+  const runQuote = async (
+    renderPreview: boolean,
+    overrideDims?: { widthFt: number; lengthFt: number },
+  ) => {
     if (!onRunQuickQuote) return;
     const text = quotePrompt.trim() || `How much to refresh this ${roomTitle.toLowerCase()}?`;
     setQuoteBusy(renderPreview ? 'preview' : 'estimate');
     setQuoteError(null);
     try {
-      const res = await onRunQuickQuote(text, renderPreview);
+      const res = await onRunQuickQuote(text, renderPreview, overrideDims);
       setQuote(res);
+      setDimW(String(res.scale.approxWidthFt));
+      setDimL(String(res.scale.approxLengthFt));
     } catch (err) {
       setQuoteError(err instanceof Error ? err.message : 'Could not run room estimate.');
     } finally {
@@ -268,8 +281,18 @@ export function MaterialSwapsPanel({
       {onRunQuickQuote && (
         <div className="pf-quick-quote">
           <div className="pf-quick-quote-head">
-            <strong>Quick room redo estimate</strong>
-            <span>Photo scale (door/counter anchor) + real dated SKUs</span>
+            <strong>Rough estimate</strong>
+            {quote && (
+              <button
+                type="button"
+                className="pf-dims-trigger"
+                aria-expanded={dimsOpen}
+                onClick={() => setDimsOpen((v) => !v)}
+              >
+                {quote.scale.approxWidthFt} × {quote.scale.approxLengthFt} ft · Dimensions{' '}
+                {dimsOpen ? '▴' : '▾'}
+              </button>
+            )}
           </div>
           <div className="pf-quick-quote-bar">
             <input
@@ -302,6 +325,54 @@ export function MaterialSwapsPanel({
               {quoteBusy === 'preview' ? 'Rendering…' : 'Estimate & preview'}
             </button>
           </div>
+          {dimsOpen && quote && (
+            <div className="pf-dims-popover" role="dialog" aria-label="Room dimensions">
+              <p className="pf-dims-note">
+                {quote.scale.anchor.label} ({quote.scale.approxFloorSqFt} sq ft). Enter exact
+                dimensions to refine pack counts:
+              </p>
+              <div className="pf-dims-fields">
+                <label>
+                  <span>Width (ft)</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={60}
+                    step={0.5}
+                    value={dimW}
+                    onChange={(e) => setDimW(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Length (ft)</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={60}
+                    step={0.5}
+                    value={dimL}
+                    onChange={(e) => setDimL(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="pf-swap-add"
+                  disabled={!!quoteBusy}
+                  onClick={() => {
+                    const w = Number(dimW);
+                    const l = Number(dimL);
+                    if (w >= 3 && l >= 3) {
+                      onApplyEstimatedSize?.(w, l, `Entered ${w} × ${l} ft`);
+                      setDimsOpen(false);
+                      void runQuote(false, { widthFt: w, lengthFt: l });
+                    }
+                  }}
+                >
+                  Update
+                </button>
+              </div>
+            </div>
+          )}
           {quoteError && (
             <p className="pf-swaps-status" role="alert">
               {quoteError}
@@ -309,45 +380,49 @@ export function MaterialSwapsPanel({
           )}
           {quote && (
             <div className="pf-quick-quote-result">
-              <div className="pf-quick-quote-scale">
-                <span>
-                  ≈ {quote.scale.approxWidthFt} × {quote.scale.approxLengthFt} ft (
-                  {quote.scale.approxFloorSqFt} sq ft) · {quote.scale.anchor.label}
-                </span>
-                {onApplyEstimatedSize && !floorSqFt && (
-                  <button
-                    type="button"
-                    className="pf-swap-try"
-                    onClick={() =>
-                      onApplyEstimatedSize(
-                        quote.scale.approxWidthFt,
-                        quote.scale.approxLengthFt,
-                        quote.scale.anchor.label,
-                      )
-                    }
-                  >
-                    Use dimensions
-                  </button>
-                )}
-              </div>
-              <div className="pf-quick-quote-totals">
+              <div className="pf-quick-quote-headline">
                 <div>
                   <small>Materials (dated SKUs)</small>
                   <strong>{money(quote.totals.materialsTotal)}</strong>
                 </div>
-                <div>
-                  <small>Rough install labor</small>
+                <button
+                  type="button"
+                  className="pf-labor-caret"
+                  aria-expanded={laborOpen}
+                  onClick={() => setLaborOpen((v) => !v)}
+                >
+                  <span>{laborOpen ? '▾' : '▸'} Install estimate</span>
                   <strong>
                     {money(quote.totals.laborLow)}–{money(quote.totals.laborHigh)}
                   </strong>
-                </div>
-                <div>
-                  <small>Rough total range</small>
-                  <strong>
-                    {money(quote.totals.grandTotalLow)}–{money(quote.totals.grandTotalHigh)}
-                  </strong>
-                </div>
+                </button>
               </div>
+              {laborOpen && (
+                <div className="pf-labor-drawer">
+                  <div className="pf-labor-total-row">
+                    <span>Rough total (materials + install)</span>
+                    <strong>
+                      {money(quote.totals.grandTotalLow)}–{money(quote.totals.grandTotalHigh)}
+                    </strong>
+                  </div>
+                  <ul>
+                    {quote.lines.map((line) => (
+                      <li key={`labor-${line.slot}-${line.candidate.id}`}>
+                        <span>
+                          {line.slotLabel} ({line.laborBasis})
+                        </span>
+                        <span>
+                          {money(line.laborLow)}–{money(line.laborHigh)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <small>
+                    Install labor varies widely by region and site conditions; confirm with local
+                    contractor bids.
+                  </small>
+                </div>
+              )}
               {!!quote.lines.length && (
                 <ul className="pf-quick-quote-lines">
                   {quote.lines.map((line) => (
@@ -375,9 +450,9 @@ export function MaterialSwapsPanel({
               )}
               <div className="pf-quick-quote-foot">
                 <small>
-                  {quote.scale.disclaimer}
+                  Rough estimate — confirm dimensions with a tape measure before ordering.
                   {quote.preview
-                    ? ` · Preview: ${quote.preview.cached ? 'cached ($0.00)' : `Muse Image 2.0 (~$${quote.preview.estimatedCostUsd.toFixed(2)})`}.`
+                    ? ` Preview: ${quote.preview.cached ? 'cached ($0.00)' : `Muse Image 2.0 (~$${quote.preview.estimatedCostUsd.toFixed(2)})`}.`
                     : ''}
                 </small>
                 {onAddKit && !!quote.lines.length && (
