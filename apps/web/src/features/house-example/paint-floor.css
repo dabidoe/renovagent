@@ -3988,3 +3988,43 @@
     display: none;
   }
 }
+
+.pf-surface-pins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 980px;
+  margin: 10px auto 0;
+}
+.pf-surface-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #d5d1c7;
+  background: #ffffff;
+  color: #161614;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.pf-surface-pin:hover {
+  border-color: #1f3a2e;
+  color: #1f3a2e;
+  background: #f7f6f2;
+}
+.pf-surface-pin small {
+  font-size: 10.5px;
+  color: #5c5a54;
+  font-variant-numeric: tabular-nums;
+}
+.pf-surface-error {
+  max-width: 980px;
+  margin: 8px auto 0;
+  font-size: 12px;
+  color: #991b1b;
+}

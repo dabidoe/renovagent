@@ -234,6 +234,7 @@ export async function createWorkspaceServer(
     ? studioRoutes({
         images: design.images,
         providers: studio,
+        db: design.images.db,
         ...(catalog ? { paint: () => catalog.allPaint() } : {}),
         spend: (ownerId, kind) =>
           kind === 'segment'

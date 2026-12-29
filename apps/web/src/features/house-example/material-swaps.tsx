@@ -75,6 +75,7 @@ export function MaterialSwapsPanel({
   roomTitle,
   floorSqFt,
   perimeterFt = null,
+  initialSlot = 'floor',
   addedNames,
   onAddSwap,
   onAddKit,
@@ -83,12 +84,16 @@ export function MaterialSwapsPanel({
   roomTitle: string;
   floorSqFt: number | null;
   perimeterFt?: number | null;
+  initialSlot?: MaterialSwapSlot;
   addedNames: Set<string>;
   onAddSwap: (item: StudioItem, swap: MaterialSwapItem) => void;
   onAddKit?: (items: StudioItem[]) => void;
   onTryInPhoto?: (item: MaterialSwapItem) => void;
 }) {
-  const [slot, setSlot] = useState<MaterialSwapSlot>('floor');
+  const [slot, setSlot] = useState<MaterialSwapSlot>(initialSlot);
+  useEffect(() => {
+    setSlot(initialSlot);
+  }, [initialSlot]);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [includeWholesale, setIncludeWholesale] = useState(false);

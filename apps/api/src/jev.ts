@@ -418,3 +418,134 @@ async function judgeBatch(
   });
   return { model, judged };
 }
+
+export type DetectedSwapSurface = {
+  key: 'wall' | 'floor' | 'tile' | 'countertop' | 'fixture' | 'lighting' | 'door-window';
+  label: string;
+  probability: number;
+  box: { top: number; bottom: number; left: number; right: number };
+};
+
+export type SwapSurfaceScan = {
+  model: string;
+  inputTokens: number;
+  room: { kind: string; confidence: number };
+  floor: { kind: string; confidence: number };
+  surfaces: DetectedSwapSurface[];
+};
+
+const SWAP_SURFACE_DEFS: {
+  key: DetectedSwapSurface['key'];
+  label: string;
+  present: string;
+  locate: string;
+}[] = [
+  {
+    key: 'wall',
+    label: 'Walls',
+    present: 'a painted or paintable interior wall',
+    locate: 'The largest visible painted wall area (excluding windows, doors, cabinets, and tile)',
+  },
+  {
+    key: 'floor',
+    label: 'Floor',
+    present: 'the room floor',
+    locate: 'The largest visible area of the room floor',
+  },
+  {
+    key: 'tile',
+    label: 'Tile',
+    present: 'ceramic or porcelain wall tile, shower tile, or a tiled backsplash',
+    locate: 'The tiled wall, backsplash, or shower tile area',
+  },
+  {
+    key: 'countertop',
+    label: 'Countertop',
+    present: 'a kitchen or bathroom countertop',
+    locate: 'The primary countertop surface',
+  },
+  {
+    key: 'fixture',
+    label: 'Fixtures',
+    present: 'a vanity, sink, faucet, toilet, or shower fixture',
+    locate: 'The main bathroom vanity, sink, or plumbing fixture',
+  },
+  {
+    key: 'lighting',
+    label: 'Lighting',
+    present: 'a ceiling light, chandelier, pendant, sconce, or recessed light',
+    locate: 'The primary visible light fixture',
+  },
+  {
+    key: 'door-window',
+    label: 'Door / window',
+    present: 'an interior or exterior door or window',
+    locate: 'The most prominent door or window',
+  },
+];
+
+// Single ultra-cheap Jev call to detect and bound swappable surfaces BEFORE
+// spending a SAM 3.1 or Muse Image call.
+export async function detectSwapSurfaces(
+  image: JevImage,
+  options: Parameters<typeof askJev>[2] = {},
+): Promise<SwapSurfaceScan> {
+  const ref = 'studio-surface-scan-9c4b1e20';
+  const inPhoto = 'in the photo in `photo`';
+  const questions: Record<string, Question> = {
+    room: {
+      type: 'choice',
+      instructions: `What room is shown ${inPhoto}?`,
+      criteria: {
+        bathroom: 'Bathroom or powder room',
+        kitchen: 'Kitchen',
+        living: 'Living, family or dining room',
+        bedroom: 'Bedroom',
+        other: 'Something else',
+      },
+    },
+    floor_kind: {
+      type: 'choice',
+      instructions: `What is the existing floor covering ${inPhoto}?`,
+      criteria: {
+        carpet: 'Wall-to-wall carpet',
+        tile: 'Ceramic or porcelain tile',
+        wood: 'Solid or engineered wood',
+        lvp: 'Vinyl or laminate plank',
+        'not-visible': 'The floor is not visible',
+      },
+    },
+  };
+  for (const def of SWAP_SURFACE_DEFS) {
+    questions[`${def.key}_seen`] = {
+      type: 'noul',
+      instructions: `Is ${def.present} clearly visible ${inPhoto}?`,
+    };
+    questions[`${def.key}_box`] = {
+      type: 'box',
+      instructions: `${def.locate} ${inPhoto}`,
+    };
+  }
+  const { model, answers, inputTokens } = await askJev(
+    { photo: ref, note: 'Interior room photo for material swap annotation.' },
+    questions,
+    { ...options, images: { [ref]: image } },
+  );
+  const room = answers.room as { choice: string; confidence: number } | undefined;
+  const floor = answers.floor_kind as { choice: string; confidence: number } | undefined;
+  const surfaces: DetectedSwapSurface[] = [];
+  for (const def of SWAP_SURFACE_DEFS) {
+    const prob = (answers[`${def.key}_seen`] as { noul: number } | undefined)?.noul ?? 0;
+    const box = (answers[`${def.key}_box`] as Extract<JevAnswer, { type: 'box' }> | undefined)?.box;
+    if (prob >= 0.5 && box) {
+      surfaces.push({ key: def.key, label: def.label, probability: prob, box });
+    }
+  }
+  return {
+    model,
+    inputTokens,
+    room: { kind: room?.choice ?? 'other', confidence: room?.confidence ?? 0 },
+    floor: { kind: floor?.choice ?? 'not-visible', confidence: floor?.confidence ?? 0 },
+    surfaces,
+  };
+}

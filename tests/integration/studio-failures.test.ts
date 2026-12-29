@@ -147,7 +147,7 @@ test('an upstream 404 names the model, endpoint and code instead of asking for a
   const restyleInput = {
     sha256,
     brief: 'a calmer room',
-    items: [],
+    items: ['linen curtains'],
     mode: 'refresh',
     keep: '',
     preserveFloor: false,

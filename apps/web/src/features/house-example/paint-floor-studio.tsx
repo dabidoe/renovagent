@@ -34,7 +34,11 @@ import { InspiredView, InspoPanel, stylingDraft, type StylingDraft } from './ins
 import { RoomPlan, type StudioHandoff } from './room-plan.js';
 import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
-import { MaterialSwapsPanel, type MaterialSwapItem } from './material-swaps.js';
+import {
+  MaterialSwapsPanel,
+  type MaterialSwapItem,
+  type MaterialSwapSlot,
+} from './material-swaps.js';
 import { RoomEstimator } from './room-estimator.js';
 import { ProjectPacketModal } from './project-packet.js';
 import {
@@ -1308,8 +1312,75 @@ export function PaintFloorStudio({
     });
   const [toolsOpen, setToolsOpen] = useState(false);
   const [finishTool, setFinishTool] = useState<'paint' | 'floor' | 'swaps' | null>(null);
+  const [swapSlot, setSwapSlot] = useState<MaterialSwapSlot>('floor');
   const [replacedDemoFloor, setReplacedDemoFloor] = useState<Record<string, boolean>>({});
   const [packetOpen, setPacketOpen] = useState(false);
+  const [surfacesByRoom, setSurfacesByRoom] = useState<
+    Record<
+      string,
+      {
+        surfaces: {
+          key: 'wall' | 'floor' | 'tile' | 'countertop' | 'fixture' | 'lighting' | 'door-window';
+          label: string;
+          probability: number;
+          box: { top: number; bottom: number; left: number; right: number };
+        }[];
+        visible: boolean;
+      }
+    >
+  >({});
+  const [surfaceBusy, setSurfaceBusy] = useState(false);
+  const [surfaceError, setSurfaceError] = useState('');
+  const detectSurfaces = async () => {
+    if (!room?.photo.src || surfaceBusy) return;
+    const existing = surfacesByRoom[room.id];
+    if (existing) {
+      setSurfacesByRoom((all) => ({
+        ...all,
+        [room.id]: { ...existing, visible: !existing.visible },
+      }));
+      return;
+    }
+    setSurfaceBusy(true);
+    setSurfaceError('');
+    try {
+      const shaMatch = /\/design-images\/([a-f0-9]{64})/.exec(room.photo.src);
+      let sha256 = shaMatch?.[1];
+      if (!sha256) {
+        const blob = await (await fetch(room.photo.src)).blob();
+        const data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        const stored = (await workspaceRequest('/studio/photo', {
+          data,
+          name: room.photo.src.split('/').pop() || 'room.jpg',
+          origin: 'listing-example',
+        })) as { sha256: string };
+        sha256 = stored.sha256;
+      }
+      const res = (await workspaceRequest('/studio/surfaces', { sha256 })) as {
+        surfaces: {
+          key: 'wall' | 'floor' | 'tile' | 'countertop' | 'fixture' | 'lighting' | 'door-window';
+          label: string;
+          probability: number;
+          box: { top: number; bottom: number; left: number; right: number };
+        }[];
+      };
+      setSurfacesByRoom((all) => ({
+        ...all,
+        [room.id]: { surfaces: res.surfaces ?? [], visible: true },
+      }));
+    } catch (e) {
+      setSurfaceError(
+        e instanceof Error ? e.message : 'Surface detection requires sign-in or guest mode.',
+      );
+    } finally {
+      setSurfaceBusy(false);
+    }
+  };
   const [swapPrompt, setSwapPrompt] = useState<{
     id: number;
     text: string;
@@ -2799,6 +2870,35 @@ export function PaintFloorStudio({
                 allowDownload
                 compare={view === 'photo'}
               />
+              {surfacesByRoom[room.id]?.visible && !!surfacesByRoom[room.id]?.surfaces.length && (
+                <div className="pf-surface-pins" role="group" aria-label="Detected room surfaces">
+                  {surfacesByRoom[room.id]!.surfaces.map((s) => (
+                    <button
+                      key={s.key}
+                      type="button"
+                      className="pf-surface-pin"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        if (s.key === 'wall') {
+                          setFinishTool('paint');
+                          setView('photo');
+                        } else {
+                          setSwapSlot(s.key);
+                          setFinishTool('swaps');
+                        }
+                      }}
+                    >
+                      <span>{s.label}</span>
+                      <small>{Math.round(s.probability * 100)}%</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {surfaceError && (
+                <p className="pf-surface-error" role="alert">
+                  {surfaceError}
+                </p>
+              )}
             </div>
           )}
           {!photoless && (
@@ -2856,6 +2956,18 @@ export function PaintFloorStudio({
                   }}
                 >
                   Material swaps
+                </button>
+                <button
+                  type="button"
+                  disabled={surfaceBusy}
+                  aria-pressed={!!surfacesByRoom[room.id]?.visible}
+                  onClick={() => void detectSurfaces()}
+                >
+                  {surfaceBusy
+                    ? 'Scanning…'
+                    : surfacesByRoom[room.id]?.visible
+                      ? 'Hide surfaces'
+                      : 'Detect surfaces'}
                 </button>
                 <button
                   type="button"
@@ -2932,6 +3044,7 @@ export function PaintFloorStudio({
                     roomTitle={room.title}
                     floorSqFt={room.size ? room.size.xFt * room.size.yFt : null}
                     perimeterFt={room.size ? 2 * (room.size.xFt + room.size.yFt) : null}
+                    initialSlot={swapSlot}
                     addedNames={
                       new Set((items[room.id] ?? []).map((i) => i.name.trim().toLowerCase()))
                     }

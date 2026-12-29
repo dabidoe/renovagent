@@ -80,10 +80,11 @@ export async function runMuse(args: string[], timeoutMs = 180000) {
 
 // Meta Model API: the same models the CLI reached with --provider meta, called
 // directly so the server needs no local CLI. One request per call, no tools.
+// Defaults target current flagship models; override via env in Railway anytime.
 const META_API = 'https://api.meta.ai/v1';
-export const MUSE_VISION_MODEL = 'muse-spark-1.3';
-export const MUSE_IMAGE_MODEL = 'muse-image-1.0';
-export const SAM_MODEL = 'sam-3.1';
+export const MUSE_VISION_MODEL = process.env.MUSE_VISION_MODEL?.trim() || 'muse-ember-1.1';
+export const MUSE_IMAGE_MODEL = process.env.MUSE_IMAGE_MODEL?.trim() || 'muse-image-2.0';
+export const SAM_MODEL = process.env.SAM_MODEL?.trim() || 'sam-3.1';
 
 // Deployment diagnostics: authenticated catalog reads only, never inference.
 // Follows the relay when set so the boot line reflects the real path.

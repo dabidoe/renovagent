@@ -57,7 +57,7 @@ test('model availability marks proof of misconfiguration blocking, transient fai
   });
   const ok = [
     { model: 'muse-spark-1.3', status: 200, available: true },
-    { model: 'muse-image-1.0', status: 200, available: true },
+    { model: 'muse-image-2.0', status: 200, available: true },
     { model: 'sam-3.1', status: 200, available: true },
   ];
   assert.deepEqual(assessMuseAvailability({ configured: true, models: ok }), {
@@ -67,19 +67,19 @@ test('model availability marks proof of misconfiguration blocking, transient fai
   const missingVision = assessMuseAvailability({
     configured: true,
     models: [
-      { model: 'muse-spark-1.3', status: 404, available: false },
-      { model: 'muse-image-1.0', status: 200, available: true },
+      { model: 'muse-ember-1.1', status: 404, available: false },
+      { model: 'muse-image-2.0', status: 200, available: true },
       { model: 'sam-3.1', status: 200, available: true },
     ],
   });
-  assert.match(missingVision.blocking ?? '', /muse-spark-1\.3.*catalog 404/);
+  assert.match(missingVision.blocking ?? '', /muse-ember-1\.1.*catalog 404/);
   assert.deepEqual(missingVision.warnings, []);
   // SAM alone is never blocking: restyle does not need outlines.
   const missingSam = assessMuseAvailability({
     configured: true,
     models: [
-      { model: 'muse-spark-1.3', status: 200, available: true },
-      { model: 'muse-image-1.0', status: 200, available: true },
+      { model: 'muse-ember-1.1', status: 200, available: true },
+      { model: 'muse-image-2.0', status: 200, available: true },
       { model: 'sam-3.1', status: 404, available: false },
     ],
   });
@@ -89,8 +89,8 @@ test('model availability marks proof of misconfiguration blocking, transient fai
   const outage = assessMuseAvailability({
     configured: true,
     models: [
-      { model: 'muse-spark-1.3', status: 503, available: false },
-      { model: 'muse-image-1.0', status: null, available: false },
+      { model: 'muse-ember-1.1', status: 503, available: false },
+      { model: 'muse-image-2.0', status: null, available: false },
       { model: 'sam-3.1', status: 200, available: true },
     ],
   });
@@ -124,14 +124,14 @@ test('startup check logs redacted config, warns by default, fails only when requ
     stubFetch(404);
     await checkMuseModels();
     process.env.REQUIRE_MUSE_MODELS = '1';
-    await assert.rejects(checkMuseModels(), /provider misconfigured: muse-spark-1\.3/);
+    await assert.rejects(checkMuseModels(), /provider misconfigured: muse-ember-1\.1/);
     delete process.env.REQUIRE_MUSE_MODELS;
     stubFetch(500);
     await checkMuseModels();
     const output = lines.join('\n');
-    assert.match(output, /POST https:\/\/api\.meta\.ai\/v1\/responses model=muse-spark-1\.3/);
+    assert.match(output, /POST https:\/\/api\.meta\.ai\/v1\/responses model=muse-ember-1\.1/);
     assert.match(output, /key=synt…5678 \(environment\); commit=testsha1234/);
-    assert.match(output, /provider misconfigured: muse-spark-1\.3/);
+    assert.match(output, /provider misconfigured: muse-ember-1\.1/);
     assert.doesNotMatch(output, new RegExp(fakeKey));
   } finally {
     if (previousKey === undefined) delete process.env.MUSE_API_KEY;
@@ -328,7 +328,7 @@ test('floor image edits use the configured relay without exposing a Meta key', a
     assert.equal(call.url, `${RELAY_BASE}/relay/images/edits`);
     assert.equal((call.init.headers as Record<string, string>)['X-Renovagent-Token'], RELAY_TOKEN);
     assert.doesNotMatch(JSON.stringify(call), new RegExp(META_KEY));
-    assert.equal(JSON.parse(call.init.body as string).model, 'muse-image-1.0');
+    assert.equal(JSON.parse(call.init.body as string).model, 'muse-image-2.0');
   } finally {
     fetch.restore();
     restoreRelayEnv(saved);

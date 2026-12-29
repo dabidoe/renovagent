@@ -6,6 +6,8 @@ import {
   studioPlacementSchema,
 } from '@renovagent/contracts';
 import { readFile } from 'node:fs/promises';
+import type { Collection, Db } from 'mongodb';
+import { detectSwapSurfaces, type SwapSurfaceScan } from './jev.js';
 import {
   FLOOR_STYLES,
   floorStyle,
@@ -406,6 +408,7 @@ const requests = {
     })
     .strict(),
   walls: z.object({ sha256: sha }).strict(),
+  surfaces: z.object({ sha256: sha }).strict(),
   floor: z.object({ sha256: sha, style: z.enum(STYLE_IDS) }).strict(),
   imagine: z
     .object({ text: z.string().trim().min(3).max(300), room: z.string().max(60).default('') })
@@ -456,13 +459,17 @@ export type StudioProviders = {
   repaint: typeof museEditImage;
   read: typeof museJson;
   models?: typeof museModelAvailability;
+  surfaces?: typeof detectSwapSurfaces;
 };
 export const studioProviders: StudioProviders = {
   segment: samSegmentText,
   repaint: museEditImage,
   read: museJson,
   models: museModelAvailability,
+  surfaces: detectSwapSurfaces,
 };
+
+type StudioCacheDoc = { _id: string; value: unknown; updatedAt: string };
 
 export function studioRoutes(deps: {
   images: DesignImageStore;
@@ -471,6 +478,8 @@ export function studioRoutes(deps: {
   spend: (ownerId: string, kind: 'segment' | 'repaint' | 'read') => void;
   // The loaded brand paint colours, when the catalog is available.
   paint?: () => Promise<PaintColor[]>;
+  // Optional MongoDB database for persistent analysis caching across sleeps/restarts.
+  db?: Db;
 }) {
   let paintList: Promise<PaintColor[]> | null = null;
   const paint = () => {
@@ -489,6 +498,49 @@ export function studioRoutes(deps: {
   };
   const wallCache = new Map<string, PhotoSegmentation & { model: string; runId: string }>();
   const inspoCache = new Map<string, unknown>();
+  const surfaceCache = new Map<string, SwapSurfaceScan>();
+  const cacheCol: Collection<StudioCacheDoc> | null = deps.db
+    ? deps.db.collection<StudioCacheDoc>('studio_analysis_cache')
+    : null;
+  const readCache = async <T>(
+    mem: Map<string, T>,
+    kind: string,
+    key: string,
+  ): Promise<T | null> => {
+    const hit = mem.get(key);
+    if (hit) return hit;
+    if (!cacheCol) return null;
+    try {
+      const doc = await cacheCol.findOne({ _id: `${kind}\n${key}` });
+      if (doc?.value) {
+        mem.set(key, doc.value as T);
+        return doc.value as T;
+      }
+    } catch {
+      // Cache reads are best-effort.
+    }
+    return null;
+  };
+  const writeCache = async <T>(
+    mem: Map<string, T>,
+    kind: string,
+    key: string,
+    value: T,
+    max: number,
+  ) => {
+    mem.set(key, value);
+    if (mem.size > max) mem.delete(mem.keys().next().value!);
+    if (!cacheCol) return;
+    try {
+      await cacheCol.replaceOne(
+        { _id: `${kind}\n${key}` },
+        { value, updatedAt: new Date().toISOString() },
+        { upsert: true },
+      );
+    } catch {
+      // Cache writes are best-effort.
+    }
+  };
   const stored = async (ownerId: string, sha256: string) => {
     const found = await deps.images.get(ownerId, sha256);
     if (!found) throw new DomainError('NOT_FOUND', 'Photo not found in this workspace');
@@ -557,10 +609,29 @@ export function studioRoutes(deps: {
             },
       );
     }
+    if (path === '/studio/surfaces') {
+      const { sha256 } = requests.surfaces.parse(raw);
+      const key = `${ownerId}\n${sha256}`;
+      let result = await readCache(surfaceCache, 'surfaces', key);
+      if (!result) {
+        if (!deps.providers.surfaces)
+          throw new DomainError(
+            'VALIDATION',
+            'Surface detection is unavailable in this environment',
+          );
+        const { bytes } = await stored(ownerId, sha256);
+        deps.spend(ownerId, 'read');
+        const media = imageMediaType(bytes);
+        const format = media === 'image/png' ? 'png' : 'jpg';
+        result = await deps.providers.surfaces({ format, bytes });
+        await writeCache(surfaceCache, 'surfaces', key, result, 400);
+      }
+      return result;
+    }
     if (path === '/studio/walls') {
       const { sha256 } = requests.walls.parse(raw);
       const key = `${ownerId}\n${sha256}`;
-      let result = wallCache.get(key);
+      let result = await readCache(wallCache, 'walls', key);
       if (!result) {
         const { bytes } = await stored(ownerId, sha256);
         deps.spend(ownerId, 'segment');
@@ -579,8 +650,7 @@ export function studioRoutes(deps: {
           model: sam.model,
           runId: sam.runId,
         };
-        wallCache.set(key, result);
-        if (wallCache.size > 400) wallCache.delete(wallCache.keys().next().value!);
+        await writeCache(wallCache, 'walls', key, result, 400);
       }
       return result;
     }
@@ -613,7 +683,7 @@ export function studioRoutes(deps: {
     if (path === '/studio/inspo') {
       const { sha256 } = requests.inspo.parse(raw);
       const key = `${ownerId}\n${sha256}`;
-      const cached = inspoCache.get(key);
+      const cached = await readCache(inspoCache, 'inspo', key);
       if (cached) return cached;
       const { bytes, record } = await stored(ownerId, sha256);
       const image = { bytes, mediaType: imageMediaType(bytes) };
@@ -640,8 +710,7 @@ export function studioRoutes(deps: {
         model: named.model,
         runId: named.runId,
       };
-      inspoCache.set(key, result);
-      if (inspoCache.size > 200) inspoCache.delete(inspoCache.keys().next().value!);
+      await writeCache(inspoCache, 'inspo', key, result, 200);
       return result;
     }
     if (path === '/studio/restyle') {
@@ -650,23 +719,33 @@ export function studioRoutes(deps: {
       if (!input.inspo && !input.brief && !input.items.length)
         throw new DomainError('VALIDATION', 'Describe the room you want or add inspiration first');
       const inspo = input.inspo ? await stored(ownerId, input.inspo) : null;
-      deps.spend(ownerId, 'read');
-      deps.spend(ownerId, 'repaint');
       const photos = [
         { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
         ...(inspo ? [{ bytes: inspo.bytes, mediaType: imageMediaType(inspo.bytes) }] : []),
       ];
-      const mapped = await deps.providers.read({
-        schema: restyleMapSchema,
-        images: photos,
-        prompt: restyleMapPrompt(input.items, input.paint, { ...input, hasReference: !!inspo }),
-      });
-      const changes = restyleChanges(mapped.result);
-      if (!changes.length && !input.paint)
-        throw new DomainError(
-          'VALIDATION',
-          'Nothing in this room matches what you chose to borrow. Pick a paint or other items.',
-        );
+      // Direct swap brief (no inspiration photo or borrowed item list): skip the
+      // extra vision-LLM mapping call and send the structured brief straight to
+      // Muse Image — saves a full model call and ~10s per render.
+      const directBrief = !inspo && !input.items.length && !!input.brief;
+      let changes: { target: string; becomes: string }[];
+      if (directBrief) {
+        deps.spend(ownerId, 'repaint');
+        changes = [{ target: 'selected surfaces', becomes: input.brief.slice(0, 120) }];
+      } else {
+        deps.spend(ownerId, 'read');
+        deps.spend(ownerId, 'repaint');
+        const mapped = await deps.providers.read({
+          schema: restyleMapSchema,
+          images: photos,
+          prompt: restyleMapPrompt(input.items, input.paint, { ...input, hasReference: !!inspo }),
+        });
+        changes = restyleChanges(mapped.result);
+        if (!changes.length && !input.paint)
+          throw new DomainError(
+            'VALIDATION',
+            'Nothing in this room matches what you chose to borrow. Pick a paint or other items.',
+          );
+      }
       const edit = await deps.providers.repaint({
         image: photos[0]!,
         references: photos.slice(1),
