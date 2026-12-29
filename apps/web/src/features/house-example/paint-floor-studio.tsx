@@ -2232,6 +2232,16 @@ export function PaintFloorStudio({
             totalMinor: line.lineTotalMinor,
           }))}
           items={items[room.id] ?? []}
+          onAddItems={(added) => {
+            setItems((current) => {
+              const existing = current[room.id] ?? [];
+              const seen = new Set(existing.map((i) => i.name.trim().toLowerCase()));
+              const fresh = added.filter((i) => !seen.has(i.name.trim().toLowerCase()));
+              return fresh.length
+                ? { ...current, [room.id]: [...existing, ...fresh].slice(0, 100) }
+                : current;
+            });
+          }}
         />
       }
       items={items[room.id] ?? []}

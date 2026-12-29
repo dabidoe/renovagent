@@ -1,4 +1,5 @@
 const PUBLIC_SWAP_SLOTS = ['floor', 'tile', 'countertop', 'fixture', 'lighting', 'door-window'];
+const ALLOWED_QUERY_SLOTS = [...PUBLIC_SWAP_SLOTS, 'rough-in'];
 
 function isApiPath(pathname) {
   return (
@@ -39,7 +40,7 @@ async function handleMaterialSwaps(url, env) {
   const targetSlots =
     slotParam === 'all'
       ? PUBLIC_SWAP_SLOTS
-      : PUBLIC_SWAP_SLOTS.includes(slotParam)
+      : ALLOWED_QUERY_SLOTS.includes(slotParam)
         ? [slotParam]
         : null;
   if (!targetSlots) {

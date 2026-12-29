@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { StudioItem } from '@renovagent/contracts';
 import { money } from './paint-floor.js';
+import {
+  computeRoughInEstimate,
+  defaultRoughInDraft,
+  roughInLinesToStudioItems,
+  type RoughInCatalogItem,
+  type RoughInDraft,
+} from './rough-in-calc.js';
 import './room-estimator.css';
 
 export type EstimatorLine = {
@@ -73,6 +80,7 @@ export function RoomEstimator({
   demoFloorReplaced = false,
   finishLines = [],
   items,
+  onAddItems,
 }: {
   storageScope: string;
   roomTitle: string;
@@ -83,8 +91,10 @@ export function RoomEstimator({
   demoFloorReplaced?: boolean;
   finishLines?: EstimatorLine[];
   items: StudioItem[];
+  onAddItems?: (added: StudioItem[]) => void;
 }) {
   const storageKey = `renovagent.estimator.${storageScope}.v1`;
+  const roughKey = `renovagent.estimator.rough.${storageScope}.v1`;
   const [draft, setDraft] = useState<EstimatorDraft>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null');
@@ -93,6 +103,50 @@ export function RoomEstimator({
       return DEFAULT_DRAFT;
     }
   });
+  const [roughOpen, setRoughOpen] = useState(false);
+  const [roughTab, setRoughTab] = useState<'plumbing' | 'electrical' | 'framing' | 'demo-permit'>(
+    'plumbing',
+  );
+  const [roughDraft, setRoughDraft] = useState<RoughInDraft>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(roughKey) || 'null');
+      const base = defaultRoughInDraft(roomTitle, 0);
+      return parsed && typeof parsed === 'object' ? { ...base, ...parsed } : base;
+    } catch {
+      return defaultRoughInDraft(roomTitle, 0);
+    }
+  });
+  const [roughCatalog, setRoughCatalog] = useState<RoughInCatalogItem[]>([]);
+  const [roughAdded, setRoughAdded] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(roughKey, JSON.stringify(roughDraft));
+    } catch {
+      // Estimator still works without browser storage.
+    }
+  }, [roughKey, roughDraft]);
+
+  useEffect(() => {
+    if (!roughOpen || roughCatalog.length) return;
+    let live = true;
+    fetch('/api/materials/swaps?slot=rough-in&limit=60')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { swaps?: RoughInCatalogItem[] } | null) => {
+        if (live && Array.isArray(d?.swaps)) setRoughCatalog(d.swaps);
+      })
+      .catch(() => {
+        // Allowances remain active when offline.
+      });
+    return () => {
+      live = false;
+    };
+  }, [roughOpen, roughCatalog.length]);
+
+  const roughEstimate = useMemo(
+    () => computeRoughInEstimate(roughDraft, roughCatalog),
+    [roughDraft, roughCatalog],
+  );
 
   useEffect(() => {
     try {
@@ -399,6 +453,362 @@ export function RoomEstimator({
             }
           />
         </label>
+      </div>
+
+      <div className="pf-rough-section">
+        <button
+          type="button"
+          className="pf-rough-toggle"
+          aria-expanded={roughOpen}
+          onClick={() => setRoughOpen((v) => !v)}
+        >
+          <span>
+            {roughOpen ? '▾' : '▸'} Rough-in &amp; trade costs{' '}
+            <small>(Plumbing · Electrical · Framing · Demo &amp; Permits)</small>
+          </span>
+          <strong>{money(Math.round(roughEstimate.totals.totalUsd * 100))}</strong>
+        </button>
+
+        {roughOpen && (
+          <div className="pf-rough-body">
+            <div className="pf-rough-tabs" role="tablist" aria-label="Rough-in trade">
+              {(
+                [
+                  ['plumbing', `Plumbing (${money(Math.round(roughEstimate.totals.plumbingUsd * 100))})`],
+                  ['electrical', `Electrical (${money(Math.round(roughEstimate.totals.electricalUsd * 100))})`],
+                  ['framing', `Framing (${money(Math.round(roughEstimate.totals.framingUsd * 100))})`],
+                  ['demo-permit', `Demo & Permits (${money(Math.round(roughEstimate.totals.demoPermitUsd * 100))})`],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={roughTab === id}
+                  onClick={() => setRoughTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {roughTab === 'plumbing' && (
+              <div className="pf-rough-panel">
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={roughDraft.includePlumbing}
+                    onChange={(e) =>
+                      setRoughDraft((d) => ({ ...d, includePlumbing: e.target.checked }))
+                    }
+                  />
+                  Include plumbing rough-in (drain/vent + PEX supply)
+                </label>
+                {roughDraft.includePlumbing && (
+                  <>
+                    <div className="pf-estimator-inputs">
+                      <label>
+                        Distance to plumbing stack (ft)
+                        <input
+                          type="number"
+                          min={0}
+                          max={120}
+                          value={roughDraft.stackDistanceFt}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              stackDistanceFt: Math.max(0, Math.min(120, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Main drain size
+                        <div className="pf-pill-group" role="group" aria-label="Drain pipe size">
+                          {([2, 3, 4] as const).map((sz) => (
+                            <button
+                              key={sz}
+                              type="button"
+                              aria-pressed={roughDraft.drainSizeIn === sz}
+                              onClick={() => setRoughDraft((d) => ({ ...d, drainSizeIn: sz }))}
+                            >
+                              {sz}″
+                            </button>
+                          ))}
+                        </div>
+                      </label>
+                      <label>
+                        Shut-off valves &amp; supply lines
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={roughDraft.fixtureStops}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              fixtureStops: Math.max(0, Math.min(12, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label className="pf-rough-check">
+                      <input
+                        type="checkbox"
+                        checked={roughDraft.includeToiletFlange}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({ ...d, includeToiletFlange: e.target.checked }))
+                        }
+                      />
+                      Include closet flange &amp; wax ring kit (bathroom WC)
+                    </label>
+                    {roughEstimate.slopeNote && (
+                      <p className="pf-rough-note">{roughEstimate.slopeNote}</p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {roughTab === 'electrical' && (
+              <div className="pf-rough-panel">
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={roughDraft.includeElectrical}
+                    onChange={(e) =>
+                      setRoughDraft((d) => ({ ...d, includeElectrical: e.target.checked }))
+                    }
+                  />
+                  Include electrical rough-in (uses live D1 wire &amp; GFCI prices when available)
+                </label>
+                {roughDraft.includeElectrical && (
+                  <>
+                    <div className="pf-estimator-inputs">
+                      <label>
+                        Distance to breaker panel (ft)
+                        <input
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={roughDraft.panelDistanceFt}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              panelDistanceFt: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        20A circuits (12/2 NM-B)
+                        <input
+                          type="number"
+                          min={0}
+                          max={8}
+                          value={roughDraft.circuits20A}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              circuits20A: Math.max(0, Math.min(8, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        15A lighting circuits (14/2)
+                        <input
+                          type="number"
+                          min={0}
+                          max={8}
+                          value={roughDraft.circuits15A}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              circuits15A: Math.max(0, Math.min(8, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        GFCI outlets
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={roughDraft.gfciCount}
+                          onChange={(e) =>
+                            setRoughDraft((d) => ({
+                              ...d,
+                              gfciCount: Math.max(0, Math.min(12, Number(e.target.value) || 0)),
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label className="pf-rough-check">
+                      <input
+                        type="checkbox"
+                        checked={roughDraft.includeExhaustFan}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({ ...d, includeExhaustFan: e.target.checked }))
+                        }
+                      />
+                      Include bath exhaust fan &amp; 4″ duct kit
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
+
+            {roughTab === 'framing' && (
+              <div className="pf-rough-panel">
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={roughDraft.includeFraming}
+                    onChange={(e) =>
+                      setRoughDraft((d) => ({ ...d, includeFraming: e.target.checked }))
+                    }
+                  />
+                  Include substrate &amp; partition framing
+                </label>
+                {roughDraft.includeFraming && (
+                  <div className="pf-estimator-inputs">
+                    <label>
+                      Moisture drywall / backer sheets
+                      <input
+                        type="number"
+                        min={0}
+                        max={80}
+                        value={roughDraft.backerSheets}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({
+                            ...d,
+                            backerSheets: Math.max(0, Math.min(80, Number(e.target.value) || 0)),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      New/moved partition wall (lf)
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={roughDraft.newWallLf}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({
+                            ...d,
+                            newWallLf: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {roughTab === 'demo-permit' && (
+              <div className="pf-rough-panel">
+                <label className="pf-rough-check">
+                  <input
+                    type="checkbox"
+                    checked={roughDraft.includeDemoPermit}
+                    onChange={(e) =>
+                      setRoughDraft((d) => ({ ...d, includeDemoPermit: e.target.checked }))
+                    }
+                  />
+                  Include demo, disposal &amp; permit allowances
+                </label>
+                {roughDraft.includeDemoPermit && (
+                  <div className="pf-estimator-inputs">
+                    <label>
+                      Demo &amp; haul-away allowance ($)
+                      <input
+                        type="number"
+                        min={0}
+                        max={25000}
+                        step={50}
+                        value={roughDraft.demoDisposalUsd}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({
+                            ...d,
+                            demoDisposalUsd: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Permit &amp; inspection allowance ($)
+                      <input
+                        type="number"
+                        min={0}
+                        max={10000}
+                        step={25}
+                        value={roughDraft.permitFeeUsd}
+                        onChange={(e) =>
+                          setRoughDraft((d) => ({
+                            ...d,
+                            permitFeeUsd: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!!roughEstimate.lines.length && (
+              <ul className="pf-rough-lines">
+                {roughEstimate.lines.map((line) => (
+                  <li key={`${line.trade}-${line.name}`}>
+                    <div>
+                      <strong>{line.name}</strong>
+                      <span>
+                        {' '}
+                        · {line.quantity} {line.unitLabel} ·{' '}
+                        {line.pricingSource === 'catalog' ? 'Dated SKU' : 'Rough allowance'} (
+                        {line.sourceNote})
+                      </span>
+                    </div>
+                    <div className="pf-rough-line-cost">
+                      <strong>{money(Math.round(line.totalUsd * 100))}</strong>
+                      {line.sourceUrl && (
+                        <a href={line.sourceUrl} target="_blank" rel="noreferrer">
+                          Source ↗
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="pf-rough-foot">
+              <small>
+                Rough planning estimate — confirm pipe/wire runs and code requirements with
+                licensed trades.
+              </small>
+              {onAddItems && !!roughEstimate.lines.length && (
+                <button
+                  type="button"
+                  className="pf-est-btn is-primary"
+                  onClick={() => {
+                    onAddItems(roughInLinesToStudioItems(roughEstimate.lines));
+                    setRoughAdded(true);
+                    setTimeout(() => setRoughAdded(false), 3000);
+                  }}
+                >
+                  {roughAdded ? 'Added to room budget ✓' : '+ Add rough-in to budget'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="pf-soft-costs">
