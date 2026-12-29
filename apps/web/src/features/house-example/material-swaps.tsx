@@ -68,14 +68,18 @@ function itemCategoryForSlot(slot: MaterialSwapSlot): StudioItem['category'] {
 export function MaterialSwapsPanel({
   roomTitle,
   floorSqFt,
+  perimeterFt = null,
   addedNames,
   onAddSwap,
+  onAddKit,
   onTryInPhoto,
 }: {
   roomTitle: string;
   floorSqFt: number | null;
+  perimeterFt?: number | null;
   addedNames: Set<string>;
-  onAddSwap: (item: StudioItem) => void;
+  onAddSwap: (item: StudioItem, swap: MaterialSwapItem) => void;
+  onAddKit?: (items: StudioItem[]) => void;
   onTryInPhoto?: (item: MaterialSwapItem) => void;
 }) {
   const [slot, setSlot] = useState<MaterialSwapSlot>('floor');
@@ -175,6 +179,88 @@ export function MaterialSwapsPanel({
         ))}
       </div>
 
+      {onAddKit && floorSqFt && floorSqFt > 0 && (slot === 'floor' || slot === 'tile') && (
+        <div className="pf-swaps-kit">
+          <span>
+            {slot === 'floor'
+              ? `Auto-sized LVP install kit for ${Math.round(floorSqFt)} sq ft: ${Math.max(1, Math.ceil((floorSqFt * 1.1) / 100))} underlayment roll(s)${
+                  perimeterFt
+                    ? ` + ${Math.max(1, Math.ceil((perimeterFt * 1.1) / 8))} × 8′ quarter-round`
+                    : ''
+                } + transition strips`
+              : `Auto-sized tile install kit for ${Math.round(floorSqFt)} sq ft: ${Math.max(1, Math.ceil((floorSqFt * 1.1) / 50))} thinset bag(s) + ${Math.max(1, Math.ceil((floorSqFt * 1.1) / 75))} grout bag(s) + ${Math.max(1, Math.ceil((floorSqFt * 1.1) / 15))} backer board(s)`}
+          </span>
+          <button
+            type="button"
+            className="pf-swap-try"
+            onClick={() => {
+              const area = floorSqFt * 1.1;
+              const kit: StudioItem[] =
+                slot === 'floor'
+                  ? [
+                      {
+                        id: crypto.randomUUID(),
+                        name: 'Flooring underlayment (100 sq ft roll)',
+                        category: 'other',
+                        action: 'add',
+                        quantity: Math.max(1, Math.ceil(area / 100)),
+                        unitAllowanceMinor: null,
+                      },
+                      ...(perimeterFt
+                        ? [
+                            {
+                              id: crypto.randomUUID(),
+                              name: 'Quarter-round / shoe molding (8 ft strip)',
+                              category: 'other' as const,
+                              action: 'add' as const,
+                              quantity: Math.max(1, Math.ceil((perimeterFt * 1.1) / 8)),
+                              unitAllowanceMinor: null,
+                            },
+                          ]
+                        : []),
+                      {
+                        id: crypto.randomUUID(),
+                        name: 'Floor transition strips (doorways)',
+                        category: 'other',
+                        action: 'add',
+                        quantity: 2,
+                        unitAllowanceMinor: null,
+                      },
+                    ]
+                  : [
+                      {
+                        id: crypto.randomUUID(),
+                        name: 'Modified thinset mortar (50 lb bag)',
+                        category: 'other',
+                        action: 'add',
+                        quantity: Math.max(1, Math.ceil(area / 50)),
+                        unitAllowanceMinor: null,
+                      },
+                      {
+                        id: crypto.randomUUID(),
+                        name: 'Sanded / unsanded grout (25 lb bag)',
+                        category: 'other',
+                        action: 'add',
+                        quantity: Math.max(1, Math.ceil(area / 75)),
+                        unitAllowanceMinor: null,
+                      },
+                      {
+                        id: crypto.randomUUID(),
+                        name: 'Cement backer board (3×5 ft sheet)',
+                        category: 'other',
+                        action: 'add',
+                        quantity: Math.max(1, Math.ceil(area / 15)),
+                        unitAllowanceMinor: null,
+                      },
+                    ];
+              onAddKit(kit);
+            }}
+          >
+            + Add install kit
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <p className="pf-swaps-status" role="status">
           Loading real material swaps…
@@ -258,16 +344,19 @@ export function MaterialSwapsPanel({
                       className="pf-swap-add"
                       disabled={alreadyAdded}
                       onClick={() =>
-                        onAddSwap({
-                          id: crypto.randomUUID(),
-                          name: label,
-                          category: itemCategoryForSlot(item.slot),
-                          action: 'add',
-                          quantity: est ? est.packs : 1,
-                          unitAllowanceMinor: Math.round(item.packagePrice * 100),
-                          allowanceSource: 'owner',
-                          ...(item.sourceUrl ? { url: item.sourceUrl } : {}),
-                        })
+                        onAddSwap(
+                          {
+                            id: crypto.randomUUID(),
+                            name: label,
+                            category: itemCategoryForSlot(item.slot),
+                            action: 'add',
+                            quantity: est ? est.packs : 1,
+                            unitAllowanceMinor: Math.round(item.packagePrice * 100),
+                            allowanceSource: 'owner',
+                            ...(item.sourceUrl ? { url: item.sourceUrl } : {}),
+                          },
+                          item,
+                        )
                       }
                     >
                       {alreadyAdded ? 'In room list ✓' : 'Add to room list'}

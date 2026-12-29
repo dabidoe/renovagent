@@ -46,6 +46,7 @@ function Allowance({
 export function RoomPlan({
   items,
   diagrams,
+  estimator,
   onChange,
   finishesMinor,
   finishesIncomplete = false,
@@ -55,6 +56,7 @@ export function RoomPlan({
 }: {
   items: StudioItem[];
   diagrams?: ReactNode;
+  estimator?: ReactNode;
   onChange: (items: StudioItem[]) => void;
   finishesMinor: number;
   finishesIncomplete?: boolean;
@@ -190,6 +192,7 @@ export function RoomPlan({
           </section>
         </details>
       </div>
+      {estimator}
       <section className="pf-room-list" aria-label="Room list">
         <div className="pf-group-head">
           <h3>Your room list</h3>

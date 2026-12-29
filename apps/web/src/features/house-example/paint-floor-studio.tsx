@@ -35,6 +35,7 @@ import { RoomPlan, type StudioHandoff } from './room-plan.js';
 import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
 import { MaterialSwapsPanel, type MaterialSwapItem } from './material-swaps.js';
+import { RoomEstimator } from './room-estimator.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1306,6 +1307,7 @@ export function PaintFloorStudio({
     });
   const [toolsOpen, setToolsOpen] = useState(false);
   const [finishTool, setFinishTool] = useState<'paint' | 'floor' | 'swaps' | null>(null);
+  const [replacedDemoFloor, setReplacedDemoFloor] = useState<Record<string, boolean>>({});
   const [swapPrompt, setSwapPrompt] = useState<{
     id: number;
     text: string;
@@ -1940,12 +1942,15 @@ export function PaintFloorStudio({
   const takeoffs = useMemo(
     () =>
       Object.fromEntries(
-        project.rooms.map((r) => [
-          r.id,
-          roomTakeoff(r, ceilingFt, picks[r.id] ?? DEFAULT_PICK, tier),
-        ]),
+        project.rooms.map((r) => {
+          const roomPick = picks[r.id] ?? DEFAULT_PICK;
+          const pricingPick = replacedDemoFloor[r.id]
+            ? { ...roomPick, floor: 'keep' as const }
+            : roomPick;
+          return [r.id, roomTakeoff(r, ceilingFt, pricingPick, tier)];
+        }),
       ),
-    [project.rooms, ceilingFt, picks, tier],
+    [project.rooms, ceilingFt, picks, tier, replacedDemoFloor],
   );
   if (!room) return null;
   const sample = sampleForPhoto(room.photo.src);
@@ -2099,6 +2104,25 @@ export function PaintFloorStudio({
           placements={(placements[room.id] ?? []).filter((p) =>
             (items[room.id] ?? []).some((i) => i.id === p.itemId),
           )}
+        />
+      }
+      estimator={
+        <RoomEstimator
+          storageScope={`${localScope}.${room.id}`}
+          roomTitle={room.title}
+          projectAddress={project.address}
+          size={room.size}
+          ceilingFt={ceilingFt}
+          finishesMinor={takeoff.totalMinor}
+          demoFloorReplaced={!!replacedDemoFloor[room.id]}
+          finishLines={takeoff.lines.map((line) => ({
+            group: 'Paint & floor (demo catalog)',
+            name: line.productName,
+            quantity: String(line.purchaseUnits),
+            unitPriceMinor: line.unitPriceMinor,
+            totalMinor: line.lineTotalMinor,
+          }))}
+          items={items[room.id] ?? []}
         />
       }
       items={items[room.id] ?? []}
@@ -2902,14 +2926,28 @@ export function PaintFloorStudio({
                   <MaterialSwapsPanel
                     roomTitle={room.title}
                     floorSqFt={room.size ? room.size.xFt * room.size.yFt : null}
+                    perimeterFt={room.size ? 2 * (room.size.xFt + room.size.yFt) : null}
                     addedNames={
                       new Set((items[room.id] ?? []).map((i) => i.name.trim().toLowerCase()))
                     }
-                    onAddSwap={(item) => {
+                    onAddSwap={(item, swap) => {
                       setItems((current) => ({
                         ...current,
                         [room.id]: [...(current[room.id] ?? []), item].slice(0, 100),
                       }));
+                      if (swap.slot === 'floor') {
+                        setReplacedDemoFloor((current) => ({ ...current, [room.id]: true }));
+                      }
+                    }}
+                    onAddKit={(kit) => {
+                      setItems((current) => {
+                        const existing = current[room.id] ?? [];
+                        const seen = new Set(existing.map((i) => i.name.trim().toLowerCase()));
+                        const fresh = kit.filter((i) => !seen.has(i.name.trim().toLowerCase()));
+                        return fresh.length
+                          ? { ...current, [room.id]: [...existing, ...fresh].slice(0, 100) }
+                          : current;
+                      });
                     }}
                     onTryInPhoto={tryMaterialInPhoto}
                   />

@@ -88,7 +88,10 @@ export function Landing({
               Explore studio examples <Glyph name="right" />
             </button>
             <a href="https://materials.renovagent.app" target="_blank" rel="noreferrer">
-              Browse materials index <Glyph name="right" />
+              Materials index <Glyph name="right" />
+            </a>
+            <a href="#connect">
+              Connect your agent <Glyph name="right" />
             </a>
           </p>
         </div>

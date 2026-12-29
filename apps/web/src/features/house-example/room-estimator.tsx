@@ -1,0 +1,511 @@
+import { useEffect, useState } from 'react';
+import type { StudioItem } from '@renovagent/contracts';
+import { money } from './paint-floor.js';
+import './room-estimator.css';
+
+export type EstimatorLine = {
+  group: string;
+  name: string;
+  quantity: string;
+  unitPriceMinor: number | null;
+  totalMinor: number | null;
+  url?: string;
+};
+
+type EstimatorDraft = {
+  doors: number;
+  windows: number;
+  countertopLf: number;
+  tileWallSqFt: number;
+  laborMode: 'flat' | 'sqft';
+  laborValue: string;
+  taxPct: number;
+  deliveryUsd: string;
+  contingencyPct: number;
+};
+
+const DEFAULT_DRAFT: EstimatorDraft = {
+  doors: 1,
+  windows: 2,
+  countertopLf: 0,
+  tileWallSqFt: 0,
+  laborMode: 'sqft',
+  laborValue: '',
+  taxPct: 0,
+  deliveryUsd: '',
+  contingencyPct: 10,
+};
+
+const TAX_PRESETS = [
+  { label: '0%', value: 0 },
+  { label: 'PA 6%', value: 6 },
+  { label: 'NJ 6.625%', value: 6.625 },
+  { label: 'NYC 8.875%', value: 8.875 },
+];
+
+const CONTINGENCY_PRESETS = [0, 10, 15];
+
+function parseMoneyInput(raw: string): number {
+  const n = Number(raw.trim());
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function csvCell(value: string | number | null | undefined) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function RoomEstimator({
+  storageScope,
+  roomTitle,
+  projectAddress,
+  size,
+  ceilingFt,
+  finishesMinor,
+  demoFloorReplaced = false,
+  finishLines = [],
+  items,
+}: {
+  storageScope: string;
+  roomTitle: string;
+  projectAddress: string;
+  size?: { xFt: number; yFt: number };
+  ceilingFt: number | null;
+  finishesMinor: number;
+  demoFloorReplaced?: boolean;
+  finishLines?: EstimatorLine[];
+  items: StudioItem[];
+}) {
+  const storageKey = `renovagent.estimator.${storageScope}.v1`;
+  const [draft, setDraft] = useState<EstimatorDraft>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      return parsed && typeof parsed === 'object' ? { ...DEFAULT_DRAFT, ...parsed } : DEFAULT_DRAFT;
+    } catch {
+      return DEFAULT_DRAFT;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(draft));
+    } catch {
+      // Estimator still works without browser storage.
+    }
+  }, [storageKey, draft]);
+
+  const floorSqFt = size ? size.xFt * size.yFt : null;
+  const perimeterFt = size ? 2 * (size.xFt + size.yFt) : null;
+  const heightFt = ceilingFt ?? 8;
+  const grossWallSqFt = perimeterFt ? perimeterFt * heightFt : null;
+  const openingDeduction = draft.doors * 21 + draft.windows * 15;
+  const netWallSqFt = grossWallSqFt ? Math.max(0, grossWallSqFt - openingDeduction) : null;
+  const netPaintGallons = netWallSqFt ? Math.max(1, Math.ceil((netWallSqFt * 2) / 350)) : null;
+  const countertopSqFt = draft.countertopLf > 0 ? +(draft.countertopLf * 2.125).toFixed(1) : 0;
+  const tileWallWithWaste = draft.tileWallSqFt > 0 ? Math.ceil(draft.tileWallSqFt * 1.1) : 0;
+
+  const itemsMinor = items.reduce((sum, item) => {
+    if (item.action === 'keep' || item.quantity === null || item.unitAllowanceMinor === null) {
+      return sum;
+    }
+    return sum + item.quantity * item.unitAllowanceMinor;
+  }, 0);
+  const materialsMinor = finishesMinor + itemsMinor;
+
+  const laborNum = parseMoneyInput(draft.laborValue);
+  const laborMinor =
+    draft.laborMode === 'sqft'
+      ? floorSqFt
+        ? Math.round(laborNum * floorSqFt * 100)
+        : 0
+      : Math.round(laborNum * 100);
+  const deliveryMinor = Math.round(parseMoneyInput(draft.deliveryUsd) * 100);
+  const taxMinor = Math.round(materialsMinor * (draft.taxPct / 100));
+  const preContingencyMinor = materialsMinor + laborMinor + deliveryMinor + taxMinor;
+  const contingencyMinor = Math.round(
+    (materialsMinor + laborMinor + deliveryMinor) * (draft.contingencyPct / 100),
+  );
+  const grandTotalMinor = preContingencyMinor + contingencyMinor;
+
+  const allLines: EstimatorLine[] = [
+    ...finishLines,
+    ...items
+      .filter((i) => i.action !== 'keep')
+      .map((i) => ({
+        group: 'Room list & swaps',
+        name: i.name,
+        quantity: i.quantity === null ? 'TBD' : String(i.quantity),
+        unitPriceMinor: i.unitAllowanceMinor,
+        totalMinor:
+          i.quantity !== null && i.unitAllowanceMinor !== null
+            ? i.quantity * i.unitAllowanceMinor
+            : null,
+        url: i.url,
+      })),
+  ];
+
+  const exportCsv = () => {
+    const rows: (string | number)[][] = [
+      ['Renovagent Room Estimate', `${projectAddress} — ${roomTitle}`],
+      [
+        'Dimensions',
+        size ? `${size.xFt} ft x ${size.yFt} ft (ceiling ${heightFt} ft)` : 'Not measured',
+      ],
+      ['Floor Area (sq ft)', floorSqFt ? floorSqFt.toFixed(1) : ''],
+      ['Perimeter (linear ft)', perimeterFt ? perimeterFt.toFixed(1) : ''],
+      ['Net Paintable Walls (sq ft)', netWallSqFt ? netWallSqFt.toFixed(1) : ''],
+      ['Estimated Paint (2 coats, gal)', netPaintGallons ?? ''],
+      [],
+      ['Section', 'Item', 'Quantity', 'Unit Price (USD)', 'Line Total (USD)', 'Supplier URL'],
+      ...allLines.map((line) => [
+        line.group,
+        line.name,
+        line.quantity,
+        line.unitPriceMinor === null ? '' : (line.unitPriceMinor / 100).toFixed(2),
+        line.totalMinor === null ? '' : (line.totalMinor / 100).toFixed(2),
+        line.url ?? '',
+      ]),
+      [],
+      ['Summary', 'Materials subtotal', '', '', (materialsMinor / 100).toFixed(2), ''],
+      [
+        'Summary',
+        draft.laborMode === 'sqft' && floorSqFt
+          ? `Labor ($${laborNum.toFixed(2)}/sq ft x ${floorSqFt.toFixed(0)} sq ft)`
+          : 'Labor (flat)',
+        '',
+        '',
+        (laborMinor / 100).toFixed(2),
+        '',
+      ],
+      ['Summary', `Sales tax (${draft.taxPct}%)`, '', '', (taxMinor / 100).toFixed(2), ''],
+      ['Summary', 'Delivery', '', '', (deliveryMinor / 100).toFixed(2), ''],
+      [
+        'Summary',
+        `Contingency (${draft.contingencyPct}%)`,
+        '',
+        '',
+        (contingencyMinor / 100).toFixed(2),
+        '',
+      ],
+      ['Summary', 'Estimated Total', '', '', (grandTotalMinor / 100).toFixed(2), ''],
+    ];
+    const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    const slug = roomTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    link.href = url;
+    link.download = `renovagent-${slug || 'room'}-estimate.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+
+  const printBidSheet = () => {
+    const win = window.open('', '_blank', 'noopener,noreferrer');
+    if (!win) return;
+    const rowsHtml = allLines
+      .map(
+        (l) => `<tr>
+          <td>${escapeHtml(l.group)}</td>
+          <td>${escapeHtml(l.name)}${
+            l.url ? ` <a href="${escapeHtml(l.url)}">Listing</a>` : ''
+          }</td>
+          <td class="num">${escapeHtml(l.quantity)}</td>
+          <td class="num">${l.unitPriceMinor === null ? 'TBD' : money(l.unitPriceMinor)}</td>
+          <td class="num">${l.totalMinor === null ? 'TBD' : money(l.totalMinor)}</td>
+        </tr>`,
+      )
+      .join('');
+    win.document.write(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<title>Renovagent Estimate — ${escapeHtml(roomTitle)}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; color: #161614; margin: 36px; line-height: 1.45; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #1f3a2e; padding-bottom: 12px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 22px; }
+  .meta { color: #5c5a54; font-size: 13px; }
+  .takeoffs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+  .box { border: 1px solid #e2dfd7; border-radius: 8px; padding: 10px 12px; }
+  .box span { display: block; font-size: 11px; color: #5c5a54; text-transform: uppercase; letter-spacing: 0.04em; }
+  .box strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 22px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2dfd7; vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; color: #5c5a54; letter-spacing: 0.04em; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .summary { max-width: 340px; margin-left: auto; }
+  .summary tr.total td { font-weight: 700; font-size: 15px; border-top: 2px solid #161614; }
+  footer { margin-top: 28px; font-size: 11px; color: #5c5a54; border-top: 1px solid #e2dfd7; padding-top: 10px; }
+</style></head><body>
+<header>
+  <div><h1>${escapeHtml(roomTitle)} — Renovation Estimate</h1><div class="meta">${escapeHtml(projectAddress)} · Generated ${new Date().toISOString().slice(0, 10)}</div></div>
+  <div class="meta">renovagent.app</div>
+</header>
+<div class="takeoffs">
+  <div class="box"><span>Floor area</span><strong>${floorSqFt ? `${floorSqFt.toFixed(0)} sq ft` : 'Needs size'}</strong></div>
+  <div class="box"><span>Perimeter</span><strong>${perimeterFt ? `${perimeterFt.toFixed(0)} lf` : 'Needs size'}</strong></div>
+  <div class="box"><span>Net walls</span><strong>${netWallSqFt ? `${netWallSqFt.toFixed(0)} sq ft` : 'Needs size'}</strong></div>
+  <div class="box"><span>Paint (2 coats)</span><strong>${netPaintGallons ? `${netPaintGallons} gal` : 'Needs size'}</strong></div>
+</div>
+<table>
+  <thead><tr><th>Section</th><th>Item / SKU</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Total</th></tr></thead>
+  <tbody>${rowsHtml || '<tr><td colspan="5">No items added yet.</td></tr>'}</tbody>
+</table>
+<table class="summary">
+  <tr><td>Materials subtotal</td><td class="num">${money(materialsMinor)}</td></tr>
+  <tr><td>Labor (owner-entered)</td><td class="num">${money(laborMinor)}</td></tr>
+  <tr><td>Sales tax (${draft.taxPct}%)</td><td class="num">${money(taxMinor)}</td></tr>
+  <tr><td>Delivery</td><td class="num">${money(deliveryMinor)}</td></tr>
+  <tr><td>Contingency (${draft.contingencyPct}%)</td><td class="num">${money(contingencyMinor)}</td></tr>
+  <tr class="total"><td>Estimated total</td><td class="num">${money(grandTotalMinor)}</td></tr>
+</table>
+<footer>Planning estimate prepared in Renovagent. Dated supplier prices and owner-entered labor assumptions are not binding quotes — confirm site measurements, stock, and contractor pricing before ordering or starting work.</footer>
+</body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+  };
+
+  return (
+    <section className="pf-estimator" aria-label="Automated room takeoff and budget calculator">
+      <div className="pf-estimator-head">
+        <div>
+          <h3>Automated takeoffs &amp; full estimate</h3>
+          <p>
+            Auto-calculated from room dimensions
+            {demoFloorReplaced ? ' · demo floor replaced by your selected SKU' : ''}.
+          </p>
+        </div>
+        <div className="pf-estimator-exports">
+          <button type="button" className="pf-est-btn" onClick={exportCsv}>
+            Export CSV
+          </button>
+          <button type="button" className="pf-est-btn is-primary" onClick={printBidSheet}>
+            Print / Save PDF
+          </button>
+        </div>
+      </div>
+
+      <div className="pf-takeoff-grid">
+        <div className="pf-takeoff-card">
+          <span>Floor (+10% waste)</span>
+          <strong>{floorSqFt ? `${Math.ceil(floorSqFt * 1.1)} sq ft` : 'Needs size'}</strong>
+          <small>{floorSqFt ? `${floorSqFt.toFixed(0)} sq ft net` : 'Enter W × L above'}</small>
+        </div>
+        <div className="pf-takeoff-card">
+          <span>Trim / perimeter</span>
+          <strong>{perimeterFt ? `${Math.ceil(perimeterFt)} lf` : 'Needs size'}</strong>
+          <small>
+            {perimeterFt
+              ? `~${Math.ceil((perimeterFt * 1.1) / 8)} × 8′ strips`
+              : 'Baseboard & wire'}
+          </small>
+        </div>
+        <div className="pf-takeoff-card">
+          <span>Net walls (minus openings)</span>
+          <strong>{netWallSqFt ? `${Math.round(netWallSqFt)} sq ft` : 'Needs size'}</strong>
+          <small>
+            {netPaintGallons
+              ? `${netPaintGallons} gal for 2 coats (${draft.doors}d · ${draft.windows}w)`
+              : '21 sf/door · 15 sf/window'}
+          </small>
+        </div>
+        <div className="pf-takeoff-card">
+          <span>Counter &amp; wall tile</span>
+          <strong>
+            {countertopSqFt || tileWallWithWaste
+              ? [
+                  countertopSqFt ? `${countertopSqFt} sf counter` : '',
+                  tileWallWithWaste ? `${tileWallWithWaste} sf tile` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : 'Optional'}
+          </strong>
+          <small>Enter linear ft / tile sq ft below</small>
+        </div>
+      </div>
+
+      <div className="pf-estimator-inputs">
+        <label>
+          Doors
+          <input
+            type="number"
+            min={0}
+            max={12}
+            value={draft.doors}
+            onChange={(e) =>
+              setDraft((d) => ({
+                ...d,
+                doors: Math.max(0, Math.min(12, Number(e.target.value) || 0)),
+              }))
+            }
+          />
+        </label>
+        <label>
+          Windows
+          <input
+            type="number"
+            min={0}
+            max={20}
+            value={draft.windows}
+            onChange={(e) =>
+              setDraft((d) => ({
+                ...d,
+                windows: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
+              }))
+            }
+          />
+        </label>
+        <label>
+          Countertop (lf)
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={0.5}
+            value={draft.countertopLf || ''}
+            placeholder="0"
+            onChange={(e) =>
+              setDraft((d) => ({
+                ...d,
+                countertopLf: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+              }))
+            }
+          />
+        </label>
+        <label>
+          Wall / backsplash tile (sq ft)
+          <input
+            type="number"
+            min={0}
+            max={1000}
+            value={draft.tileWallSqFt || ''}
+            placeholder="0"
+            onChange={(e) =>
+              setDraft((d) => ({
+                ...d,
+                tileWallSqFt: Math.max(0, Math.min(1000, Number(e.target.value) || 0)),
+              }))
+            }
+          />
+        </label>
+      </div>
+
+      <div className="pf-soft-costs">
+        <div className="pf-soft-controls">
+          <div className="pf-soft-row">
+            <label>
+              Labor ({draft.laborMode === 'sqft' ? '$/sq ft' : 'flat $'})
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder={draft.laborMode === 'sqft' ? 'e.g. 4.50' : 'e.g. 1500'}
+                value={draft.laborValue}
+                onChange={(e) => setDraft((d) => ({ ...d, laborValue: e.target.value }))}
+              />
+            </label>
+            <div className="pf-pill-group" role="group" aria-label="Labor unit">
+              <button
+                type="button"
+                aria-pressed={draft.laborMode === 'sqft'}
+                onClick={() => setDraft((d) => ({ ...d, laborMode: 'sqft' }))}
+              >
+                $/sq ft
+              </button>
+              <button
+                type="button"
+                aria-pressed={draft.laborMode === 'flat'}
+                onClick={() => setDraft((d) => ({ ...d, laborMode: 'flat' }))}
+              >
+                Flat $
+              </button>
+            </div>
+          </div>
+
+          <div className="pf-soft-row">
+            <label>
+              Delivery ($)
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                value={draft.deliveryUsd}
+                onChange={(e) => setDraft((d) => ({ ...d, deliveryUsd: e.target.value }))}
+              />
+            </label>
+            <div className="pf-pill-group" role="group" aria-label="Sales tax">
+              {TAX_PRESETS.map((t) => (
+                <button
+                  key={t.label}
+                  type="button"
+                  aria-pressed={draft.taxPct === t.value}
+                  onClick={() => setDraft((d) => ({ ...d, taxPct: t.value }))}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="pf-soft-row">
+            <span className="pf-soft-label">Contingency</span>
+            <div className="pf-pill-group" role="group" aria-label="Contingency percentage">
+              {CONTINGENCY_PRESETS.map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  aria-pressed={draft.contingencyPct === pct}
+                  onClick={() => setDraft((d) => ({ ...d, contingencyPct: pct }))}
+                >
+                  {pct}%
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <dl className="pf-grand-summary">
+          <div>
+            <dt>Materials</dt>
+            <dd>{money(materialsMinor)}</dd>
+          </div>
+          <div>
+            <dt>
+              Labor
+              {draft.laborMode === 'sqft' && floorSqFt && laborNum > 0
+                ? ` ($${laborNum.toFixed(2)}/sf)`
+                : ''}
+            </dt>
+            <dd>{money(laborMinor)}</dd>
+          </div>
+          <div>
+            <dt>Sales tax ({draft.taxPct}%)</dt>
+            <dd>{money(taxMinor)}</dd>
+          </div>
+          <div>
+            <dt>Delivery</dt>
+            <dd>{money(deliveryMinor)}</dd>
+          </div>
+          <div>
+            <dt>Contingency ({draft.contingencyPct}%)</dt>
+            <dd>{money(contingencyMinor)}</dd>
+          </div>
+          <div className="is-total">
+            <dt>Estimated total</dt>
+            <dd>{money(grandTotalMinor)}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}
