@@ -819,6 +819,7 @@ export function studioRoutes(deps: {
       const labels: Record<string, string> = {
         '/studio/photo': 'Photo upload',
         '/studio/read': 'Room analysis',
+        '/studio/surfaces': 'Surface detection',
         '/studio/walls': 'Wall outlines',
         '/studio/floor': 'Floor preview',
         '/studio/restyle': 'Room rendering',

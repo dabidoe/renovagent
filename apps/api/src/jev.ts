@@ -6,10 +6,28 @@
 //
 // Docs: https://docs.typesafe.ai/api/system-one.md, /images.md
 import { fileURLToPath } from 'node:url';
+import { imageSize } from 'image-size';
 import type { PhotoRead } from '@renovagent/core';
 import { projectEnvFiles } from './database-config.js';
+import { normalizeImage } from './design-images.js';
 
 const BASE = process.env.TYPESAFE_BASE_URL ?? 'https://api.typesafe.ai';
+// Jev rejects photos whose long edge is >= 1600px with 400 Invalid image dimensions.
+// Downscale oversized images before sending so starter rooms and phone photos always succeed.
+const JEV_MAX_IMAGE_EDGE = 1280;
+
+async function fitForJev(img: JevImage): Promise<JevImage> {
+  try {
+    const size = imageSize(img.bytes);
+    if (size.width && size.height && Math.max(size.width, size.height) > JEV_MAX_IMAGE_EDGE) {
+      const resized = await normalizeImage(img.bytes, JEV_MAX_IMAGE_EDGE);
+      return { format: 'jpg', bytes: resized.bytes };
+    }
+  } catch {
+    // Non-image buffers in unit tests pass through unchanged.
+  }
+  return img;
+}
 
 export async function configuredJevKey() {
   if (process.env.TYPESAFE_API_KEY?.trim()) return process.env.TYPESAFE_API_KEY.trim();
@@ -56,24 +74,24 @@ export async function askJev(
   const key = options.key ?? (await configuredJevKey());
   if (!key) throw new JevError(0, 'TYPESAFE_API_KEY is not configured');
   const images = options.images ?? {};
+  const entries = await Promise.all(
+    Object.entries(images).map(async ([ref, img]) => {
+      const fitted = await fitForJev(img);
+      return [
+        ref,
+        {
+          type: 'image',
+          format: fitted.format,
+          data_base64: Buffer.from(fitted.bytes).toString('base64'),
+        },
+      ] as const;
+    }),
+  );
   const body = {
     model: 'jev-latest',
     state,
     questions,
-    ...(Object.keys(images).length
-      ? {
-          assets: Object.fromEntries(
-            Object.entries(images).map(([ref, img]) => [
-              ref,
-              {
-                type: 'image',
-                format: img.format,
-                data_base64: Buffer.from(img.bytes).toString('base64'),
-              },
-            ]),
-          ),
-        }
-      : {}),
+    ...(entries.length ? { assets: Object.fromEntries(entries) } : {}),
   };
   const send = () =>
     (options.fetch ?? fetch)(`${BASE}/v1/systemone`, {
@@ -537,7 +555,10 @@ export async function detectSwapSurfaces(
   for (const def of SWAP_SURFACE_DEFS) {
     const prob = (answers[`${def.key}_seen`] as { noul: number } | undefined)?.noul ?? 0;
     const box = (answers[`${def.key}_box`] as Extract<JevAnswer, { type: 'box' }> | undefined)?.box;
-    if (prob >= 0.5 && box) {
+    if (!box) continue;
+    const area = Math.max(0, box.right - box.left) * Math.max(0, box.bottom - box.top);
+    const minArea = def.key === 'fixture' || def.key === 'lighting' ? 0.004 : 0.015;
+    if (prob >= 0.65 && area >= minArea) {
       surfaces.push({ key: def.key, label: def.label, probability: prob, box });
     }
   }
