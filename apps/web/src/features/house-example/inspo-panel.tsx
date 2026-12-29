@@ -158,12 +158,15 @@ export function InspoPanel({
     mode: 'refresh' | 'furnish';
     materialSwap?: {
       id: string;
+      variantId?: string | null;
       sku?: string;
       title: string;
       supplier: string;
       slot: string;
       sourceUrl?: string;
       imageUrl?: string;
+      referenceAssetId?: string;
+      referenceAssetRole?: 'swatch' | 'product_photo';
     };
   } | null;
   onIdeaLayout?: (assets: StudioAssetId[]) => void;
@@ -409,15 +412,24 @@ export function InspoPanel({
       })) as {
         sha256: string;
         changes?: Change[];
+        cached?: boolean;
+        estimatedCostUsd?: number;
         usedMaterialReference?: boolean;
         photoReview?: { queued: true; materialId: string; reason: 'missing_photo' | 'fetch_failed' };
       };
+      const costTag = done.cached
+        ? 'Instant cached preview ($0.00)'
+        : typeof done.estimatedCostUsd === 'number'
+          ? `Muse Image 2.0 (~$${done.estimatedCostUsd.toFixed(2)})`
+          : '';
       setSwapReviewNote(
         done.photoReview?.queued
-          ? 'No supplier swatch photo on file — saved this render and queued the SKU for photo review.'
+          ? `${costTag ? `${costTag} · ` : ''}No supplier swatch photo on file — saved this render and queued the SKU for photo review.`
           : done.usedMaterialReference
-            ? 'Rendered using the supplier swatch photo as reference.'
-            : '',
+            ? `${costTag ? `${costTag} · ` : ''}Rendered using the supplier swatch photo as reference (illustrative preview).`
+            : costTag
+              ? `${costTag} · Illustrative preview.`
+              : '',
       );
       setChanges(done.changes ?? []);
       const proposalNames = borrowed.length

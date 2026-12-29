@@ -1,17 +1,4 @@
-const SLOT_CATEGORIES = {
-  floor: ['flooring', 'waterproof-lvp', 'waterproof-lvp-import'],
-  tile: ['porcelain', 'gauged-panels', 'tile-setting'],
-  countertop: ['slabs', 'prefab-countertops', 'decorative-surfaces'],
-  fixture: ['plumbing-fixtures', 'bath-fixtures', 'cabinetry', 'cabinet-hardware', 'appliances'],
-  lighting: ['recessed-lighting', 'lighting'],
-  'door-window': ['doors-windows'],
-};
-
-const CATEGORY_TO_SLOT = Object.fromEntries(
-  Object.entries(SLOT_CATEGORIES).flatMap(([slot, cats]) => cats.map((c) => [c, slot])),
-);
-
-const ALL_SWAP_CATEGORIES = Object.keys(CATEGORY_TO_SLOT);
+const PUBLIC_SWAP_SLOTS = ['floor', 'tile', 'countertop', 'fixture', 'lighting', 'door-window'];
 
 function isApiPath(pathname) {
   return (
@@ -33,6 +20,10 @@ function safeSpecs(raw) {
   }
 }
 
+function validHttpUrl(raw) {
+  return typeof raw === 'string' && /^https?:\/\//i.test(raw.trim()) ? raw.trim() : null;
+}
+
 async function handleMaterialSwaps(url, env) {
   if (!env.MATERIALS_DB) {
     return Response.json(
@@ -43,30 +34,29 @@ async function handleMaterialSwaps(url, env) {
 
   const slotParam = (url.searchParams.get('slot') || 'floor').trim().toLowerCase();
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-  const includeWholesale = url.searchParams.get('includeWholesale') === '1';
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 40) || 40));
 
-  const targetCategories =
-    slotParam === 'all' ? ALL_SWAP_CATEGORIES : SLOT_CATEGORIES[slotParam] || null;
-  if (!targetCategories) {
+  const targetSlots =
+    slotParam === 'all'
+      ? PUBLIC_SWAP_SLOTS
+      : PUBLIC_SWAP_SLOTS.includes(slotParam)
+        ? [slotParam]
+        : null;
+  if (!targetSlots) {
     return Response.json(
       { error: `Unknown slot: ${slotParam}`, swaps: [], counts: {} },
       { status: 400 },
     );
   }
 
-  const wholesaleClause = includeWholesale
-    ? ''
-    : ` AND category <> 'waterproof-lvp-import' AND COALESCE(evidence_status, '') <> 'advertised-wholesale'`;
   const underlaymentClause =
     slotParam === 'floor' && !q
       ? ` AND lower(COALESCE(json_extract(specs_json, '$.product_type'), '')) <> 'underlayment'`
       : '';
-  const activeClause = `COALESCE(availability, 'unknown') <> 'unavailable' AND COALESCE(evidence_status, '') NOT IN ('unavailable', 'stale')${wholesaleClause}`;
 
-  const placeholders = targetCategories.map(() => '?').join(', ');
-  const params = [...targetCategories];
-  let where = `category IN (${placeholders}) AND ${activeClause}${underlaymentClause}`;
+  const placeholders = targetSlots.map(() => '?').join(', ');
+  const params = [...targetSlots];
+  let where = `swap_slot IN (${placeholders})${underlaymentClause}`;
   if (q) {
     const like = `%${q}%`;
     where += ` AND (lower(description) LIKE ? OR lower(seller) LIKE ? OR lower(sku) LIKE ? OR lower(COALESCE(specs_json, '')) LIKE ?)`;
@@ -78,37 +68,54 @@ async function handleMaterialSwaps(url, env) {
     env.MATERIALS_DB.prepare(
       `SELECT id, category, seller, sku, description, package_price, package_unit,
               quantity_per_package, unit_price, price_unit, availability,
-              evidence_status, observation_date, source_url, image_url, specs_json
-       FROM material_listing_specs
+              evidence_status, observation_date, source_url, image_url,
+              specs_json, needs_recheck, swap_slot
+       FROM material_consumer_listings
        WHERE ${where}
-       ORDER BY unit_price ASC, observation_date DESC
+       ORDER BY
+         CASE WHEN image_url IS NOT NULL AND image_url <> '' THEN 0 ELSE 1 END ASC,
+         price_unit ASC,
+         unit_price ASC,
+         observation_date DESC
        LIMIT ?`,
     )
       .bind(...params)
       .all(),
     env.MATERIALS_DB.prepare(
-      `SELECT category, COUNT(*) AS n
-       FROM material_listing_specs
-       WHERE category IN (${ALL_SWAP_CATEGORIES.map(() => '?').join(', ')})
-         AND ${activeClause}
+      `SELECT swap_slot, COUNT(*) AS n
+       FROM material_consumer_listings
+       WHERE swap_slot IN (${PUBLIC_SWAP_SLOTS.map(() => '?').join(', ')})
          AND lower(COALESCE(json_extract(specs_json, '$.product_type'), '')) <> 'underlayment'
-       GROUP BY category`,
+       GROUP BY swap_slot`,
     )
-      .bind(...ALL_SWAP_CATEGORIES)
+      .bind(...PUBLIC_SWAP_SLOTS)
       .all(),
   ]);
 
-  const counts = Object.fromEntries(Object.keys(SLOT_CATEGORIES).map((s) => [s, 0]));
+  const counts = Object.fromEntries(PUBLIC_SWAP_SLOTS.map((s) => [s, 0]));
   for (const row of countsRes.results || []) {
-    const s = CATEGORY_TO_SLOT[row.category];
-    if (s) counts[s] = (counts[s] || 0) + Number(row.n || 0);
+    if (row.swap_slot in counts) counts[row.swap_slot] = Number(row.n || 0);
   }
 
   const swaps = (rowsRes.results || []).map((row) => {
     const specs = safeSpecs(row.specs_json);
+    const imageUrl = validHttpUrl(row.image_url);
+    const sourceUrl = validHttpUrl(row.source_url);
+    const visualAssets = imageUrl
+      ? [
+          {
+            id: `source-photo:${String(row.id)}`,
+            role: 'product_photo',
+            url: imageUrl,
+            exactVariant: true,
+            rights: 'source-linked',
+          },
+        ]
+      : [];
     return {
       id: String(row.id),
-      slot: CATEGORY_TO_SLOT[row.category] || 'other',
+      variantId: null,
+      slot: String(row.swap_slot || 'other'),
       category: String(row.category),
       seller: String(row.seller),
       sku: String(row.sku || ''),
@@ -121,14 +128,10 @@ async function handleMaterialSwaps(url, env) {
       observationDate: String(row.observation_date || ''),
       evidenceStatus: String(row.evidence_status || 'indicative'),
       availability: String(row.availability || 'unknown'),
-      sourceUrl:
-        typeof row.source_url === 'string' && /^https?:\/\//i.test(row.source_url)
-          ? row.source_url
-          : null,
-      imageUrl:
-        typeof row.image_url === 'string' && /^https?:\/\//i.test(row.image_url)
-          ? row.image_url
-          : null,
+      needsRecheck: Boolean(row.needs_recheck),
+      sourceUrl,
+      imageUrl,
+      visualAssets,
       specs,
     };
   });
@@ -136,6 +139,7 @@ async function handleMaterialSwaps(url, env) {
   return Response.json(
     {
       source: 'materials.renovagent.app',
+      view: 'material_consumer_listings',
       slot: slotParam,
       counts,
       swaps,

@@ -36,6 +36,7 @@ import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
 import {
   MaterialSwapsPanel,
+  pickGenerationVisual,
   type MaterialSwapItem,
   type MaterialSwapSlot,
 } from './material-swaps.js';
@@ -1387,12 +1388,15 @@ export function PaintFloorStudio({
     mode: 'refresh' | 'furnish';
     materialSwap?: {
       id: string;
+      variantId?: string | null;
       sku?: string;
       title: string;
       supplier: string;
       slot: string;
       sourceUrl?: string;
       imageUrl?: string;
+      referenceAssetId?: string;
+      referenceAssetRole?: 'swatch' | 'product_photo';
     };
   } | null>(null);
   const swapPromptSeq = useRef(0);
@@ -1413,6 +1417,7 @@ export function PaintFloorStudio({
               : item.slot === 'lighting'
                 ? `Update the lighting to ${item.title}${detail}. Keep existing room layout and finishes.`
                 : `Replace the door or window with ${item.title}${detail}. Keep existing walls and room layout.`;
+    const genRef = pickGenerationVisual(item);
     swapPromptSeq.current += 1;
     setSwapPrompt({
       id: swapPromptSeq.current,
@@ -1420,12 +1425,19 @@ export function PaintFloorStudio({
       mode: 'refresh',
       materialSwap: {
         id: item.id,
+        ...(item.variantId !== undefined ? { variantId: item.variantId } : {}),
         ...(item.sku ? { sku: item.sku } : {}),
         title: item.title,
         supplier: item.seller,
         slot: item.slot,
         ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
-        ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+        ...(genRef
+          ? {
+              imageUrl: genRef.url,
+              referenceAssetId: genRef.id,
+              referenceAssetRole: genRef.role,
+            }
+          : {}),
       },
     });
     setFinishTool(null);

@@ -458,12 +458,15 @@ const requests = {
       materialSwap: z
         .object({
           id: z.string().trim().min(1).max(120),
+          variantId: z.string().trim().max(120).nullable().optional(),
           sku: z.string().trim().max(120).optional(),
           title: z.string().trim().min(1).max(240),
           supplier: z.string().trim().max(120).default(''),
           slot: z.string().trim().max(40).default(''),
           sourceUrl: z.string().trim().max(600).optional(),
           imageUrl: z.string().trim().max(600).optional(),
+          referenceAssetId: z.string().trim().max(160).optional(),
+          referenceAssetRole: z.enum(['swatch', 'product_photo']).optional(),
         })
         .strict()
         .optional(),
@@ -568,6 +571,7 @@ export function studioRoutes(deps: {
   const wallCache = new Map<string, PhotoSegmentation & { model: string; runId: string }>();
   const inspoCache = new Map<string, unknown>();
   const surfaceCache = new Map<string, SwapSurfaceScan>();
+  const restyleCache = new Map<string, Record<string, unknown>>();
   const cacheCol: Collection<StudioCacheDoc> | null = deps.db
     ? deps.db.collection<StudioCacheDoc>('studio_analysis_cache')
     : null;
@@ -885,6 +889,31 @@ export function studioRoutes(deps: {
       const swatchRef =
         !inspo && swap?.imageUrl ? await fetchSafeSwatchImage(swap.imageUrl) : null;
       const hasReference = !!inspo || !!swatchRef;
+      // Cache identical direct-brief swaps by (room hash, reference hash, brief, mode, keep, paint)
+      // so repeat clicks return instantly at $0 instead of re-running Muse Image.
+      const refHash = inspo
+        ? input.inspo!
+        : swatchRef
+          ? sha256Of(swatchRef.bytes)
+          : (swap?.referenceAssetId ?? 'none');
+      const restyleCacheKey = `${ownerId}\n${sha256Of(
+        new TextEncoder().encode(
+          JSON.stringify({
+            v: 'material-swap-v1',
+            sha256: input.sha256,
+            refHash,
+            items: input.items,
+            brief: input.brief,
+            mode: input.mode,
+            keep: input.keep,
+            paint: input.paint ?? null,
+          }),
+        ),
+      )}`;
+      const cachedRender = await readCache(restyleCache, 'restyle', restyleCacheKey);
+      if (cachedRender) {
+        return { ...cachedRender, cached: true, estimatedCostUsd: 0 };
+      }
       const photos = [
         { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
         ...(inspo
@@ -941,7 +970,7 @@ export function studioRoutes(deps: {
         });
         photoReview = { queued: true, materialId: swap.id, reason };
       }
-      return {
+      const payload = {
         ...image,
         model: edit.model,
         changes,
@@ -950,7 +979,20 @@ export function studioRoutes(deps: {
         mode: input.mode,
         keep: input.keep,
         usedMaterialReference: !!swatchRef,
+        ...(swap
+          ? {
+              materialSwapId: swap.id,
+              variantId: swap.variantId ?? null,
+              referenceAssetId: swatchRef ? (swap.referenceAssetId ?? null) : null,
+            }
+          : {}),
         ...(photoReview ? { photoReview } : {}),
+      };
+      await writeCache(restyleCache, 'restyle', restyleCacheKey, payload, 200);
+      return {
+        ...payload,
+        cached: false,
+        estimatedCostUsd: 0.01,
       };
     }
     if (path === '/studio/read') {

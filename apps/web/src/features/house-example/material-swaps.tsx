@@ -10,8 +10,25 @@ export type MaterialSwapSlot =
   | 'lighting'
   | 'door-window';
 
+export type MaterialVisualRole =
+  | 'installed_scene'
+  | 'product_photo'
+  | 'swatch'
+  | 'generated_preview'
+  | 'generated_texture';
+
+export type MaterialVisualAsset = {
+  id: string;
+  role: MaterialVisualRole;
+  url: string;
+  thumbUrl?: string | null;
+  exactVariant?: boolean;
+  rights?: string;
+};
+
 export type MaterialSwapItem = {
   id: string;
+  variantId?: string | null;
   slot: MaterialSwapSlot;
   category: string;
   seller: string;
@@ -25,10 +42,59 @@ export type MaterialSwapItem = {
   observationDate: string;
   evidenceStatus: string;
   availability: string;
+  needsRecheck?: boolean;
   sourceUrl: string | null;
   imageUrl?: string | null;
+  visualAssets?: MaterialVisualAsset[];
   specs: Record<string, unknown>;
 };
+
+// Card display order: official installed scene -> product photo -> swatch -> generated preview.
+const CARD_VISUAL_ORDER: MaterialVisualRole[] = [
+  'installed_scene',
+  'product_photo',
+  'swatch',
+  'generated_preview',
+];
+
+export function pickCardVisual(item: MaterialSwapItem): MaterialVisualAsset | null {
+  const assets = item.visualAssets ?? [];
+  for (const role of CARD_VISUAL_ORDER) {
+    const found = assets.find((a) => a.role === role && a.url);
+    if (found) return found;
+  }
+  if (item.imageUrl) {
+    return {
+      id: `source-photo:${item.id}`,
+      role: 'product_photo',
+      url: item.imageUrl,
+      exactVariant: true,
+      rights: 'source-linked',
+    };
+  }
+  return null;
+}
+
+// Generation texture reference: ONLY source swatch or actual product photo — never a generated room scene.
+export function pickGenerationVisual(
+  item: MaterialSwapItem,
+): (MaterialVisualAsset & { role: 'swatch' | 'product_photo' }) | null {
+  const assets = item.visualAssets ?? [];
+  for (const role of ['swatch', 'product_photo'] as const) {
+    const found = assets.find((a) => a.role === role && a.url);
+    if (found) return { ...found, role };
+  }
+  if (item.imageUrl) {
+    return {
+      id: `source-photo:${item.id}`,
+      role: 'product_photo',
+      url: item.imageUrl,
+      exactVariant: true,
+      rights: 'source-linked',
+    };
+  }
+  return null;
+}
 
 const SLOTS: { id: MaterialSwapSlot; label: string }[] = [
   { id: 'floor', label: 'Floors' },
@@ -97,7 +163,6 @@ export function MaterialSwapsPanel({
   }, [initialSlot]);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
-  const [includeWholesale, setIncludeWholesale] = useState(false);
   const [swaps, setSwaps] = useState<MaterialSwapItem[]>([]);
   const [counts, setCounts] = useState<Partial<Record<MaterialSwapSlot, number>>>({});
   const [loading, setLoading] = useState(true);
@@ -115,7 +180,6 @@ export function MaterialSwapsPanel({
     setError(null);
     const params = new URLSearchParams({ slot, limit: '24' });
     if (debounced) params.set('q', debounced);
-    if (includeWholesale) params.set('includeWholesale', '1');
     fetch(`/api/materials/swaps?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Materials catalog unavailable (${res.status})`);
@@ -139,7 +203,7 @@ export function MaterialSwapsPanel({
       active = false;
       controller.abort();
     };
-  }, [slot, debounced, includeWholesale]);
+  }, [slot, debounced]);
 
   return (
     <div className="pf-swaps">
@@ -165,14 +229,6 @@ export function MaterialSwapsPanel({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <label className="pf-swaps-wholesale">
-            <input
-              type="checkbox"
-              checked={includeWholesale}
-              onChange={(e) => setIncludeWholesale(e.target.checked)}
-            />
-            Include wholesale
-          </label>
         </div>
       </div>
 
@@ -307,8 +363,28 @@ export function MaterialSwapsPanel({
               .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
               .slice(0, 3);
 
+            const cardVisual = pickCardVisual(item);
+            const isVisualization =
+              cardVisual?.role === 'generated_preview' ||
+              cardVisual?.role === 'generated_texture' ||
+              cardVisual?.exactVariant === false;
+
             return (
               <li key={item.id} className="pf-swap-card">
+                {cardVisual && (
+                  <div className="pf-swap-thumb">
+                    <img
+                      src={cardVisual.thumbUrl || cardVisual.url}
+                      alt={
+                        isVisualization
+                          ? `${item.title} (illustrative visualization)`
+                          : `${item.title} product image`
+                      }
+                      loading="lazy"
+                    />
+                    {isVisualization && <span className="pf-swap-vis-tag">Visualization</span>}
+                  </div>
+                )}
                 <div className="pf-swap-main">
                   <div className="pf-swap-title">
                     <strong>{item.title}</strong>
@@ -316,9 +392,8 @@ export function MaterialSwapsPanel({
                       {item.seller}
                       {item.sku ? ` · SKU ${item.sku}` : ''}
                       {item.observationDate ? ` · observed ${item.observationDate}` : ''}
-                      {item.evidenceStatus === 'recheck' ? ' · price needs recheck' : ''}
-                      {item.evidenceStatus === 'advertised-wholesale'
-                        ? ' · wholesale container'
+                      {item.needsRecheck || item.evidenceStatus === 'recheck'
+                        ? ' · price needs recheck'
                         : ''}
                     </span>
                   </div>
