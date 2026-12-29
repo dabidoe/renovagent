@@ -34,11 +34,13 @@ import { InspiredView, InspoPanel, stylingDraft, type StylingDraft } from './ins
 import { RoomPlan, type StudioHandoff } from './room-plan.js';
 import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
+import { imageUrl } from './own-project.js';
 import {
   MaterialSwapsPanel,
   pickGenerationVisual,
   type MaterialSwapItem,
   type MaterialSwapSlot,
+  type QuickQuoteResult,
 } from './material-swaps.js';
 import { RoomEstimator } from './room-estimator.js';
 import { ProjectPacketModal } from './project-packet.js';
@@ -3102,6 +3104,45 @@ export function PaintFloorStudio({
                       });
                     }}
                     onTryInPhoto={tryMaterialInPhoto}
+                    onApplyEstimatedSize={(widthFt, lengthFt, label) => {
+                      onEditRoom?.(room.id, {
+                        size: { xFt: widthFt, yFt: lengthFt },
+                        sizeNote: label,
+                      });
+                    }}
+                    onRunQuickQuote={async (prompt, renderPreview) => {
+                      const shaMatch = /\/design-images\/([a-f0-9]{64})/.exec(room.photo.src);
+                      let sha256 = shaMatch?.[1];
+                      if (!sha256) {
+                        const blob = await (await fetch(room.photo.src)).blob();
+                        const data = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader();
+                          reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+                          reader.onerror = () => reject(reader.error);
+                          reader.readAsDataURL(blob);
+                        });
+                        const stored = (await workspaceRequest('/studio/photo', {
+                          data,
+                          name: room.photo.src.split('/').pop() || 'room.jpg',
+                          origin: 'listing-example',
+                        })) as { sha256: string };
+                        sha256 = stored.sha256;
+                      }
+                      const res = (await workspaceRequest('/studio/quick-quote', {
+                        sha256,
+                        prompt,
+                        ...(room.size
+                          ? { roomWidthFt: room.size.xFt, roomLengthFt: room.size.yFt }
+                          : {}),
+                        renderPreview,
+                      })) as QuickQuoteResult;
+                      if (res.preview?.sha256) {
+                        keepInspired(room.id, imageUrl(res.preview.sha256));
+                        setRenderSource((all) => ({ ...all, [room.id]: 'photo' }));
+                        showRoom();
+                      }
+                      return res;
+                    }}
                   />
                 </div>
               )}

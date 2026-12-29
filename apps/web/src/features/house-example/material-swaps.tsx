@@ -138,6 +138,41 @@ function isConcealedRoughIn(item: MaterialSwapItem) {
   );
 }
 
+export type QuickQuoteResult = {
+  room: { kind: string; confidence: number };
+  scale: {
+    approxWidthFt: number;
+    approxLengthFt: number;
+    approxFloorSqFt: number;
+    approxPerimeterFt: number;
+    anchor: { kind: string; label: string; referenceInches: number; confidence: 'medium' | 'low' };
+    disclaimer: string;
+  };
+  lines: {
+    slot: MaterialSwapSlot;
+    slotLabel: string;
+    quantity: number;
+    quantityUnit: 'sqft' | 'each';
+    wasteFactor: number;
+    packs: number;
+    packageUnit: string;
+    materialTotal: number;
+    laborLow: number;
+    laborHigh: number;
+    laborBasis: string;
+    candidate: MaterialSwapItem;
+    fitScore: number;
+  }[];
+  totals: {
+    materialsTotal: number;
+    laborLow: number;
+    laborHigh: number;
+    grandTotalLow: number;
+    grandTotalHigh: number;
+  };
+  preview?: { sha256: string; cached: boolean; estimatedCostUsd: number; model: string } | null;
+};
+
 export function MaterialSwapsPanel({
   roomTitle,
   floorSqFt,
@@ -147,6 +182,8 @@ export function MaterialSwapsPanel({
   onAddSwap,
   onAddKit,
   onTryInPhoto,
+  onRunQuickQuote,
+  onApplyEstimatedSize,
 }: {
   roomTitle: string;
   floorSqFt: number | null;
@@ -156,8 +193,14 @@ export function MaterialSwapsPanel({
   onAddSwap: (item: StudioItem, swap: MaterialSwapItem) => void;
   onAddKit?: (items: StudioItem[]) => void;
   onTryInPhoto?: (item: MaterialSwapItem) => void;
+  onRunQuickQuote?: (prompt: string, renderPreview: boolean) => Promise<QuickQuoteResult>;
+  onApplyEstimatedSize?: (widthFt: number, lengthFt: number, label: string) => void;
 }) {
   const [slot, setSlot] = useState<MaterialSwapSlot>(initialSlot);
+  const [quotePrompt, setQuotePrompt] = useState('');
+  const [quoteBusy, setQuoteBusy] = useState<'estimate' | 'preview' | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<QuickQuoteResult | null>(null);
   useEffect(() => {
     setSlot(initialSlot);
   }, [initialSlot]);
@@ -205,8 +248,166 @@ export function MaterialSwapsPanel({
     };
   }, [slot, debounced]);
 
+  const runQuote = async (renderPreview: boolean) => {
+    if (!onRunQuickQuote) return;
+    const text = quotePrompt.trim() || `How much to refresh this ${roomTitle.toLowerCase()}?`;
+    setQuoteBusy(renderPreview ? 'preview' : 'estimate');
+    setQuoteError(null);
+    try {
+      const res = await onRunQuickQuote(text, renderPreview);
+      setQuote(res);
+    } catch (err) {
+      setQuoteError(err instanceof Error ? err.message : 'Could not run room estimate.');
+    } finally {
+      setQuoteBusy(null);
+    }
+  };
+
   return (
     <div className="pf-swaps">
+      {onRunQuickQuote && (
+        <div className="pf-quick-quote">
+          <div className="pf-quick-quote-head">
+            <strong>Quick room redo estimate</strong>
+            <span>Photo scale (door/counter anchor) + real dated SKUs</span>
+          </div>
+          <div className="pf-quick-quote-bar">
+            <input
+              type="text"
+              className="pf-quick-quote-input"
+              aria-label="Ask for a rough room redo estimate"
+              placeholder={`Ask: "How much for a new ${roomTitle.toLowerCase()} with oak LVP and dark matte counters?"`}
+              value={quotePrompt}
+              onChange={(e) => setQuotePrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !quoteBusy) void runQuote(false);
+              }}
+              disabled={!!quoteBusy}
+            />
+            <button
+              type="button"
+              className="pf-swap-try"
+              disabled={!!quoteBusy}
+              onClick={() => void runQuote(false)}
+            >
+              {quoteBusy === 'estimate' ? 'Pricing…' : 'Estimate'}
+            </button>
+            <button
+              type="button"
+              className="pf-swap-add"
+              disabled={!!quoteBusy}
+              onClick={() => void runQuote(true)}
+              title="Estimate + generate photoreal preview (~$0.01 via Muse Image 2.0, $0.00 if cached)"
+            >
+              {quoteBusy === 'preview' ? 'Rendering…' : 'Estimate & preview'}
+            </button>
+          </div>
+          {quoteError && (
+            <p className="pf-swaps-status" role="alert">
+              {quoteError}
+            </p>
+          )}
+          {quote && (
+            <div className="pf-quick-quote-result">
+              <div className="pf-quick-quote-scale">
+                <span>
+                  ≈ {quote.scale.approxWidthFt} × {quote.scale.approxLengthFt} ft (
+                  {quote.scale.approxFloorSqFt} sq ft) · {quote.scale.anchor.label}
+                </span>
+                {onApplyEstimatedSize && !floorSqFt && (
+                  <button
+                    type="button"
+                    className="pf-swap-try"
+                    onClick={() =>
+                      onApplyEstimatedSize(
+                        quote.scale.approxWidthFt,
+                        quote.scale.approxLengthFt,
+                        quote.scale.anchor.label,
+                      )
+                    }
+                  >
+                    Use dimensions
+                  </button>
+                )}
+              </div>
+              <div className="pf-quick-quote-totals">
+                <div>
+                  <small>Materials (dated SKUs)</small>
+                  <strong>{money(quote.totals.materialsTotal)}</strong>
+                </div>
+                <div>
+                  <small>Rough install labor</small>
+                  <strong>
+                    {money(quote.totals.laborLow)}–{money(quote.totals.laborHigh)}
+                  </strong>
+                </div>
+                <div>
+                  <small>Rough total range</small>
+                  <strong>
+                    {money(quote.totals.grandTotalLow)}–{money(quote.totals.grandTotalHigh)}
+                  </strong>
+                </div>
+              </div>
+              {!!quote.lines.length && (
+                <ul className="pf-quick-quote-lines">
+                  {quote.lines.map((line) => (
+                    <li key={`${line.slot}-${line.candidate.id}`}>
+                      <div>
+                        <strong>{line.slotLabel}:</strong> {line.candidate.title}
+                        <span className="pf-swap-meta">
+                          {' '}
+                          · {line.packs} {line.packageUnit}
+                          {line.packs === 1 ? '' : 's'} ({line.quantity} {line.quantityUnit}
+                          {line.wasteFactor > 1 ? ' + 10% waste' : ''}) · {line.candidate.seller}
+                        </span>
+                      </div>
+                      <div className="pf-quick-quote-line-cost">
+                        <strong>{money(line.materialTotal)}</strong>
+                        {line.candidate.sourceUrl && (
+                          <a href={line.candidate.sourceUrl} target="_blank" rel="noreferrer">
+                            Source ↗
+                          </a>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="pf-quick-quote-foot">
+                <small>
+                  {quote.scale.disclaimer}
+                  {quote.preview
+                    ? ` · Preview: ${quote.preview.cached ? 'cached ($0.00)' : `Muse Image 2.0 (~$${quote.preview.estimatedCostUsd.toFixed(2)})`}.`
+                    : ''}
+                </small>
+                {onAddKit && !!quote.lines.length && (
+                  <button
+                    type="button"
+                    className="pf-swap-add"
+                    onClick={() => {
+                      const kit: StudioItem[] = quote.lines.map((line) => ({
+                        id: crypto.randomUUID(),
+                        name: `${line.candidate.title} (${line.candidate.seller}${
+                          line.candidate.sku ? ` · SKU ${line.candidate.sku}` : ''
+                        })`.slice(0, 200),
+                        category: itemCategoryForSlot(line.slot),
+                        action: 'add',
+                        quantity: line.packs,
+                        unitAllowanceMinor: Math.round(line.candidate.packagePrice * 100),
+                        allowanceSource: 'owner' as const,
+                        ...(line.candidate.sourceUrl ? { url: line.candidate.sourceUrl } : {}),
+                      }));
+                      onAddKit(kit);
+                    }}
+                  >
+                    + Add all to budget
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <div className="pf-swaps-head">
         <div>
           <h3>Real material swaps</h3>

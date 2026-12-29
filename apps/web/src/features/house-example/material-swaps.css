@@ -3,6 +3,144 @@
   gap: 14px;
 }
 
+.pf-quick-quote {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 58, 46, 0.16);
+  background: #f7f6f2;
+}
+
+.pf-quick-quote-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pf-quick-quote-head strong {
+  font-size: 13px;
+  color: #161614;
+}
+
+.pf-quick-quote-head span {
+  font-size: 11px;
+  color: var(--pf-muted, #5c6370);
+}
+
+.pf-quick-quote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-quick-quote-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 26, 36, 0.16);
+  background: #fff;
+  font-size: 13px;
+  color: #161614;
+}
+
+.pf-quick-quote-result {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(20, 26, 36, 0.08);
+}
+
+.pf-quick-quote-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #1f3a2e;
+  font-weight: 500;
+}
+
+.pf-quick-quote-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pf-quick-quote-totals > div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid rgba(20, 26, 36, 0.08);
+  display: grid;
+  gap: 2px;
+}
+
+.pf-quick-quote-totals small {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--pf-muted, #5c6370);
+}
+
+.pf-quick-quote-totals strong {
+  font-size: 14px;
+  color: #161614;
+}
+
+.pf-quick-quote-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.pf-quick-quote-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid rgba(20, 26, 36, 0.08);
+  font-size: 12px;
+}
+
+.pf-quick-quote-line-cost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.pf-quick-quote-line-cost a {
+  font-size: 11px;
+  color: #1f3a2e;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.pf-quick-quote-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-quick-quote-foot small {
+  flex: 1 1 220px;
+  font-size: 11px;
+  color: var(--pf-muted, #5c6370);
+}
+
 .pf-swaps-head {
   display: flex;
   flex-wrap: wrap;

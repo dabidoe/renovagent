@@ -7,7 +7,17 @@ import {
 } from '@renovagent/contracts';
 import { readFile } from 'node:fs/promises';
 import type { Collection, Db } from 'mongodb';
-import { detectSwapSurfaces, type SwapSurfaceScan } from './jev.js';
+import { detectSwapSurfaces, judgeProducts, type SwapSurfaceScan } from './jev.js';
+import {
+  buildQuoteLineItem,
+  estimateRoomScaleFromSurfaces,
+  resolveTargetSlots,
+  scoreCatalogCandidate,
+  SLOT_LABELS,
+  summarizeRoomQuote,
+  type CatalogSwapCandidate,
+  type SwapSlot,
+} from './room-scale.js';
 import {
   FLOOR_STYLES,
   floorStyle,
@@ -433,6 +443,19 @@ const requests = {
       style: z.string().trim().max(300).default(''),
     })
     .strict(),
+  quickQuote: z
+    .object({
+      sha256: sha,
+      prompt: z.string().trim().min(3).max(400),
+      slots: z
+        .array(z.enum(['floor', 'tile', 'countertop', 'fixture', 'lighting', 'door-window']))
+        .max(6)
+        .optional(),
+      roomWidthFt: z.number().min(3).max(60).optional(),
+      roomLengthFt: z.number().min(3).max(60).optional(),
+      renderPreview: z.boolean().default(false),
+    })
+    .strict(),
   materialPhotoReview: z
     .object({
       materialId: z.string().trim().min(1).max(120),
@@ -760,6 +783,183 @@ export function studioRoutes(deps: {
             },
       );
     }
+    if (path === '/studio/quick-quote') {
+      const input = requests.quickQuote.parse(raw);
+      const room = await stored(ownerId, input.sha256);
+      const surfKey = `${ownerId}\n${input.sha256}`;
+      let scan = await readCache(surfaceCache, 'surfaces', surfKey);
+      if (!scan) {
+        if (!deps.providers.surfaces)
+          throw new DomainError(
+            'VALIDATION',
+            'Surface detection is unavailable in this environment',
+          );
+        deps.spend(ownerId, 'read');
+        const media = imageMediaType(room.bytes);
+        const format = media === 'image/png' ? 'png' : 'jpg';
+        scan = await deps.providers.surfaces({ format, bytes: room.bytes });
+        await writeCache(surfaceCache, 'surfaces', surfKey, scan, 400);
+      }
+      const scale = estimateRoomScaleFromSurfaces(
+        scan,
+        { width: room.record.width, height: room.record.height },
+        { widthFt: input.roomWidthFt, lengthFt: input.roomLengthFt },
+      );
+      const targetSlots = resolveTargetSlots(input.prompt, scan, input.slots);
+      const materialsBase = (
+        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
+      ).replace(/\/+$/, '');
+      const slotPools = await Promise.all(
+        targetSlots.map(async (slot) => {
+          try {
+            const res = await fetch(
+              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=12`,
+              { signal: AbortSignal.timeout(8000) },
+            );
+            if (!res.ok) return { slot, items: [] as CatalogSwapCandidate[] };
+            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
+            const items = (data.swaps ?? []).filter(
+              (c) =>
+                c.unitPrice > 0 &&
+                c.packagePrice > 0 &&
+                !/\brough-?in\b|\bvalve body\b|\bunderlayment\b|\bthinset\b|\bbacker\b/i.test(
+                  `${c.title} ${String(c.specs?.product_type ?? '')}`,
+                ),
+            );
+            return { slot, items };
+          } catch {
+            return { slot, items: [] as CatalogSwapCandidate[] };
+          }
+        }),
+      );
+      // Shortlist top 4 deterministic matches per slot, then refine with a single Jev call.
+      const shortlisted = slotPools.flatMap(({ slot, items }) =>
+        items
+          .map((c) => ({ slot, c, base: scoreCatalogCandidate(c, input.prompt) }))
+          .sort((a, b) => b.base - a.base || a.c.unitPrice - b.c.unitPrice)
+          .slice(0, 4),
+      );
+      let jevJudged: Record<string, { fit: number; quality: number }> = {};
+      if (shortlisted.length > 1) {
+        try {
+          const ranked = await judgeProducts(
+            { request: input.prompt, design: `Room: ${scan.room.kind}` },
+            shortlisted.map(({ slot, c }) => ({
+              key: `${slot}:${c.id}`,
+              requirement: `${SLOT_LABELS[slot]} matching "${input.prompt}"`,
+              product: {
+                name: c.title,
+                manufacturer: c.seller,
+                category: c.category,
+                specs: {
+                  unitPrice: c.unitPrice,
+                  priceUnit: c.priceUnit,
+                  ...Object.fromEntries(
+                    Object.entries(c.specs ?? {}).filter(
+                      (entry): entry is [string, string | number | boolean] =>
+                        typeof entry[1] === 'string' ||
+                        typeof entry[1] === 'number' ||
+                        typeof entry[1] === 'boolean',
+                    ),
+                  ),
+                },
+                certifications: [],
+              },
+            })),
+          );
+          jevJudged = ranked.judged;
+        } catch {
+          // Deterministic scoring remains active when Jev is unavailable.
+        }
+      }
+      const lines = targetSlots
+        .map((slot: SwapSlot) => {
+          const pool = shortlisted.filter((x) => x.slot === slot);
+          if (!pool.length) return null;
+          const scored = pool
+            .map(({ c, base }) => {
+              const j = jevJudged[`${slot}:${c.id}`];
+              const fit = j ? Number((j.fit * 0.65 + base * 0.35).toFixed(3)) : base;
+              return { c, fit };
+            })
+            .sort((a, b) => b.fit - a.fit || a.c.unitPrice - b.c.unitPrice);
+          const best = scored[0]!;
+          return buildQuoteLineItem(slot, best.c, scale, best.fit);
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      const quote = summarizeRoomQuote(lines, scale);
+      const combinedBrief = lines.length
+        ? `Update only these surfaces in this ${scan.room.kind}: ${lines
+            .map((l) => `${l.slotLabel}: ${l.candidate.title}`)
+            .join('; ')}. Keep existing layout, architecture, windows, and camera angle unchanged.`.slice(
+            0,
+            600,
+          )
+        : input.prompt;
+
+      let preview: { sha256: string; cached: boolean; estimatedCostUsd: number; model: string } | null =
+        null;
+      if (input.renderPreview && lines.length) {
+        const primaryWithPhoto = lines.find((l) => l.candidate.imageUrl)?.candidate;
+        const swatchRef = primaryWithPhoto?.imageUrl
+          ? await fetchSafeSwatchImage(primaryWithPhoto.imageUrl)
+          : null;
+        const refHash = swatchRef ? sha256Of(swatchRef.bytes) : 'none';
+        const cacheKey = `${ownerId}\n${sha256Of(
+          new TextEncoder().encode(
+            JSON.stringify({
+              v: 'quick-quote-v1',
+              sha256: input.sha256,
+              refHash,
+              brief: combinedBrief,
+            }),
+          ),
+        )}`;
+        const cached = await readCache(restyleCache, 'restyle', cacheKey);
+        if (cached && typeof cached.sha256 === 'string') {
+          preview = {
+            sha256: cached.sha256,
+            cached: true,
+            estimatedCostUsd: 0,
+            model: String(cached.model ?? 'muse-image-2.0'),
+          };
+        } else {
+          deps.spend(ownerId, 'repaint');
+          const edit = await deps.providers.repaint({
+            image: { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
+            references: swatchRef ? [swatchRef] : [],
+            prompt: restylePrompt(
+              lines.map((l) => ({ target: l.slotLabel, becomes: l.candidate.title.slice(0, 100) })),
+              undefined,
+              { mode: 'refresh', hasReference: !!swatchRef, brief: combinedBrief },
+            ),
+          });
+          const fitted = await fitImage(edit.bytes, room.record.width, room.record.height);
+          const image = await deps.images.put(ownerId, fitted);
+          await writeCache(
+            restyleCache,
+            'restyle',
+            cacheKey,
+            { sha256: image.sha256, model: edit.model },
+            200,
+          );
+          preview = {
+            sha256: image.sha256,
+            cached: false,
+            estimatedCostUsd: 0.01,
+            model: edit.model,
+          };
+        }
+      }
+      return {
+        room: scan.room,
+        floor: scan.floor,
+        surfaces: scan.surfaces,
+        ...quote,
+        combinedBrief,
+        preview,
+      };
+    }
     if (path === '/studio/surfaces') {
       const { sha256 } = requests.surfaces.parse(raw);
       const key = `${ownerId}\n${sha256}`;
@@ -1051,6 +1251,7 @@ export function studioRoutes(deps: {
       const labels: Record<string, string> = {
         '/studio/photo': 'Photo upload',
         '/studio/read': 'Room analysis',
+        '/studio/quick-quote': 'Room redo estimate',
         '/studio/surfaces': 'Surface detection',
         '/studio/walls': 'Wall outlines',
         '/studio/floor': 'Floor preview',
