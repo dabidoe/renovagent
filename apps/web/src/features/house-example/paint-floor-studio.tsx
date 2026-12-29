@@ -1385,6 +1385,15 @@ export function PaintFloorStudio({
     id: number;
     text: string;
     mode: 'refresh' | 'furnish';
+    materialSwap?: {
+      id: string;
+      sku?: string;
+      title: string;
+      supplier: string;
+      slot: string;
+      sourceUrl?: string;
+      imageUrl?: string;
+    };
   } | null>(null);
   const swapPromptSeq = useRef(0);
   const tryMaterialInPhoto = (item: MaterialSwapItem) => {
@@ -1405,7 +1414,20 @@ export function PaintFloorStudio({
                 ? `Update the lighting to ${item.title}${detail}. Keep existing room layout and finishes.`
                 : `Replace the door or window with ${item.title}${detail}. Keep existing walls and room layout.`;
     swapPromptSeq.current += 1;
-    setSwapPrompt({ id: swapPromptSeq.current, text: lead.slice(0, 300), mode: 'refresh' });
+    setSwapPrompt({
+      id: swapPromptSeq.current,
+      text: lead.slice(0, 300),
+      mode: 'refresh',
+      materialSwap: {
+        id: item.id,
+        ...(item.sku ? { sku: item.sku } : {}),
+        title: item.title,
+        supplier: item.seller,
+        slot: item.slot,
+        ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
+        ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+      },
+    });
     setFinishTool(null);
     setInspector('design');
     showTools();

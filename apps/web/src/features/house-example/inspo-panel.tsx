@@ -152,7 +152,20 @@ export function InspoPanel({
   designItems?: StudioItem[];
   initialBrief?: string;
   sampleRoom?: SampleRoom;
-  swapPrompt?: { id: number; text: string; mode: 'refresh' | 'furnish' } | null;
+  swapPrompt?: {
+    id: number;
+    text: string;
+    mode: 'refresh' | 'furnish';
+    materialSwap?: {
+      id: string;
+      sku?: string;
+      title: string;
+      supplier: string;
+      slot: string;
+      sourceUrl?: string;
+      imageUrl?: string;
+    };
+  } | null;
   onIdeaLayout?: (assets: StudioAssetId[]) => void;
   onPaint: (color: WallColor) => void;
   onRestyled: (src: string, finishSignature?: string) => void;
@@ -180,12 +193,18 @@ export function InspoPanel({
   const [changes, setChanges] = useState<Change[]>(draft?.changes ?? []);
   const file = useRef<HTMLInputElement>(null);
   const briefInput = useRef<HTMLTextAreaElement>(null);
+  const [activeSwap, setActiveSwap] = useState<
+    NonNullable<NonNullable<typeof swapPrompt>['materialSwap']> | null
+  >(null);
+  const [swapReviewNote, setSwapReviewNote] = useState('');
   const lastSwapId = useRef(0);
   useEffect(() => {
     if (!swapPrompt || swapPrompt.id === lastSwapId.current) return;
     lastSwapId.current = swapPrompt.id;
     setBrief(swapPrompt.text);
     setMode(swapPrompt.mode);
+    setActiveSwap(swapPrompt.materialSwap ?? null);
+    setSwapReviewNote('');
     requestAnimationFrame(() => briefInput.current?.focus());
   }, [swapPrompt]);
   const signature = studioStylingSignature({
@@ -381,12 +400,25 @@ export function InspoPanel({
         mode,
         keep: protectedItems,
         preserveFloor: true,
+        ...(activeSwap ? { materialSwap: activeSwap } : {}),
         ...(selectedPaint
           ? {
               paint: { name: selectedPaint.name, code: selectedPaint.code, hex: selectedPaint.hex },
             }
           : {}),
-      })) as { sha256: string; changes?: Change[] };
+      })) as {
+        sha256: string;
+        changes?: Change[];
+        usedMaterialReference?: boolean;
+        photoReview?: { queued: true; materialId: string; reason: 'missing_photo' | 'fetch_failed' };
+      };
+      setSwapReviewNote(
+        done.photoReview?.queued
+          ? 'No supplier swatch photo on file — saved this render and queued the SKU for photo review.'
+          : done.usedMaterialReference
+            ? 'Rendered using the supplier swatch photo as reference.'
+            : '',
+      );
       setChanges(done.changes ?? []);
       const proposalNames = borrowed.length
         ? borrowed
@@ -651,6 +683,7 @@ export function InspoPanel({
               )}
             </div>
           )}
+          {swapReviewNote && <p className="pf-inspo-status">{swapReviewNote}</p>}
           {inspo && (
             <>
               <figure className="pf-inspo-photo">

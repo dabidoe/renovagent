@@ -433,6 +433,19 @@ const requests = {
       style: z.string().trim().max(300).default(''),
     })
     .strict(),
+  materialPhotoReview: z
+    .object({
+      materialId: z.string().trim().min(1).max(120),
+      sku: z.string().trim().max(120).default(''),
+      title: z.string().trim().min(1).max(240),
+      supplier: z.string().trim().max(120).default(''),
+      slot: z.string().trim().max(40).default(''),
+      sourceUrl: z.string().trim().max(600).default(''),
+      status: z.enum(['pending_review', 'approved', 'dismissed']).default('pending_review'),
+      reviewedImageUrl: z.string().trim().max(600).optional(),
+      reviewedSha256: sha.optional(),
+    })
+    .strict(),
   restyle: z
     .object({
       sha256: sha,
@@ -442,6 +455,18 @@ const requests = {
       mode: z.enum(['refresh', 'furnish']).default('refresh'),
       keep: z.string().trim().max(300).default(''),
       preserveFloor: z.boolean().default(false),
+      materialSwap: z
+        .object({
+          id: z.string().trim().min(1).max(120),
+          sku: z.string().trim().max(120).optional(),
+          title: z.string().trim().min(1).max(240),
+          supplier: z.string().trim().max(120).default(''),
+          slot: z.string().trim().max(40).default(''),
+          sourceUrl: z.string().trim().max(600).optional(),
+          imageUrl: z.string().trim().max(600).optional(),
+        })
+        .strict()
+        .optional(),
       paint: z
         .object({
           name: z.string().trim().max(60),
@@ -470,6 +495,50 @@ export const studioProviders: StudioProviders = {
 };
 
 type StudioCacheDoc = { _id: string; value: unknown; updatedAt: string };
+
+export type MaterialPhotoReviewDoc = {
+  _id: string;
+  ownerId: string;
+  materialId: string;
+  sku: string;
+  title: string;
+  supplier: string;
+  slot: string;
+  sourceUrl: string;
+  attemptedImageUrl: string;
+  reason: 'missing_photo' | 'fetch_failed' | 'manual';
+  status: 'pending_review' | 'approved' | 'dismissed';
+  capturedRenderSha256?: string;
+  reviewedImageUrl?: string;
+  reviewedSha256?: string;
+  requestedCount: number;
+  firstRequestedAt: string;
+  lastRequestedAt: string;
+};
+
+const PRIVATE_HOST_RE =
+  /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?|.*\.(local|internal))$/i;
+
+async function fetchSafeSwatchImage(
+  rawUrl: string,
+): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || PRIVATE_HOST_RE.test(parsed.hostname)) return null;
+    const res = await fetch(parsed.toString(), {
+      signal: AbortSignal.timeout(8000),
+      headers: { Accept: 'image/*' },
+    });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
+    if (!ct.startsWith('image/')) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.byteLength || buf.byteLength > 8 * 1024 * 1024) return null;
+    return { bytes: buf, mediaType: imageMediaType(buf) };
+  } catch {
+    return null;
+  }
+}
 
 export function studioRoutes(deps: {
   images: DesignImageStore;
@@ -502,6 +571,84 @@ export function studioRoutes(deps: {
   const cacheCol: Collection<StudioCacheDoc> | null = deps.db
     ? deps.db.collection<StudioCacheDoc>('studio_analysis_cache')
     : null;
+  const reviewCol: Collection<MaterialPhotoReviewDoc> | null = deps.db
+    ? deps.db.collection<MaterialPhotoReviewDoc>('material_photo_review')
+    : null;
+  const reviewMem = new Map<string, MaterialPhotoReviewDoc>();
+  const savePhotoReview = async (
+    ownerId: string,
+    entry: {
+      materialId: string;
+      sku?: string;
+      title: string;
+      supplier?: string;
+      slot?: string;
+      sourceUrl?: string;
+      attemptedImageUrl?: string;
+      reason: 'missing_photo' | 'fetch_failed' | 'manual';
+      status?: 'pending_review' | 'approved' | 'dismissed';
+      capturedRenderSha256?: string;
+      reviewedImageUrl?: string;
+      reviewedSha256?: string;
+    },
+  ): Promise<MaterialPhotoReviewDoc> => {
+    const key = `${ownerId}\n${entry.materialId}`;
+    const now = new Date().toISOString();
+    const existing =
+      reviewMem.get(key) ?? (reviewCol ? await reviewCol.findOne({ _id: key }).catch(() => null) : null);
+    const doc: MaterialPhotoReviewDoc = {
+      _id: key,
+      ownerId,
+      materialId: entry.materialId,
+      sku: entry.sku ?? existing?.sku ?? '',
+      title: entry.title || existing?.title || '',
+      supplier: entry.supplier ?? existing?.supplier ?? '',
+      slot: entry.slot ?? existing?.slot ?? '',
+      sourceUrl: entry.sourceUrl ?? existing?.sourceUrl ?? '',
+      attemptedImageUrl: entry.attemptedImageUrl ?? existing?.attemptedImageUrl ?? '',
+      reason: entry.reason,
+      status: entry.status ?? existing?.status ?? 'pending_review',
+      ...(entry.capturedRenderSha256 || existing?.capturedRenderSha256
+        ? { capturedRenderSha256: entry.capturedRenderSha256 ?? existing?.capturedRenderSha256 }
+        : {}),
+      ...(entry.reviewedImageUrl || existing?.reviewedImageUrl
+        ? { reviewedImageUrl: entry.reviewedImageUrl ?? existing?.reviewedImageUrl }
+        : {}),
+      ...(entry.reviewedSha256 || existing?.reviewedSha256
+        ? { reviewedSha256: entry.reviewedSha256 ?? existing?.reviewedSha256 }
+        : {}),
+      requestedCount: (existing?.requestedCount ?? 0) + 1,
+      firstRequestedAt: existing?.firstRequestedAt ?? now,
+      lastRequestedAt: now,
+    };
+    reviewMem.set(key, doc);
+    if (reviewCol) {
+      try {
+        const { _id: _omit, ...body } = doc;
+        await reviewCol.replaceOne({ _id: key }, body as MaterialPhotoReviewDoc, { upsert: true });
+      } catch {
+        // Review queue persistence is best-effort.
+      }
+    }
+    return doc;
+  };
+  const listPhotoReviews = async (ownerId: string): Promise<MaterialPhotoReviewDoc[]> => {
+    if (reviewCol) {
+      try {
+        return await reviewCol
+          .find({ ownerId })
+          .sort({ lastRequestedAt: -1 })
+          .limit(100)
+          .toArray();
+      } catch {
+        // Fall back to in-memory map.
+      }
+    }
+    return [...reviewMem.values()]
+      .filter((d) => d.ownerId === ownerId)
+      .sort((a, b) => b.lastRequestedAt.localeCompare(a.lastRequestedAt))
+      .slice(0, 100);
+  };
   const readCache = async <T>(
     mem: Map<string, T>,
     kind: string,
@@ -713,15 +860,38 @@ export function studioRoutes(deps: {
       await writeCache(inspoCache, 'inspo', key, result, 200);
       return result;
     }
+    if (path === '/studio/material-photo-review/list') {
+      const items = await listPhotoReviews(ownerId);
+      return {
+        items: items.map(({ _id: _omit, ownerId: _owner, ...rest }) => rest),
+      };
+    }
+    if (path === '/studio/material-photo-review') {
+      const input = requests.materialPhotoReview.parse(raw);
+      const saved = await savePhotoReview(ownerId, {
+        ...input,
+        reason: 'manual',
+      });
+      const { _id: _omit, ownerId: _owner, ...rest } = saved;
+      return { item: rest };
+    }
     if (path === '/studio/restyle') {
       const input = requests.restyle.parse(raw);
       const room = await stored(ownerId, input.sha256);
       if (!input.inspo && !input.brief && !input.items.length)
         throw new DomainError('VALIDATION', 'Describe the room you want or add inspiration first');
       const inspo = input.inspo ? await stored(ownerId, input.inspo) : null;
+      const swap = input.materialSwap;
+      const swatchRef =
+        !inspo && swap?.imageUrl ? await fetchSafeSwatchImage(swap.imageUrl) : null;
+      const hasReference = !!inspo || !!swatchRef;
       const photos = [
         { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
-        ...(inspo ? [{ bytes: inspo.bytes, mediaType: imageMediaType(inspo.bytes) }] : []),
+        ...(inspo
+          ? [{ bytes: inspo.bytes, mediaType: imageMediaType(inspo.bytes) }]
+          : swatchRef
+            ? [swatchRef]
+            : []),
       ];
       // Direct swap brief (no inspiration photo or borrowed item list): skip the
       // extra vision-LLM mapping call and send the structured brief straight to
@@ -737,7 +907,7 @@ export function studioRoutes(deps: {
         const mapped = await deps.providers.read({
           schema: restyleMapSchema,
           images: photos,
-          prompt: restyleMapPrompt(input.items, input.paint, { ...input, hasReference: !!inspo }),
+          prompt: restyleMapPrompt(input.items, input.paint, { ...input, hasReference }),
         });
         changes = restyleChanges(mapped.result);
         if (!changes.length && !input.paint)
@@ -749,10 +919,28 @@ export function studioRoutes(deps: {
       const edit = await deps.providers.repaint({
         image: photos[0]!,
         references: photos.slice(1),
-        prompt: restylePrompt(changes, input.paint, { ...input, hasReference: !!inspo }),
+        prompt: restylePrompt(changes, input.paint, { ...input, hasReference }),
       });
       const fitted = await fitImage(edit.bytes, room.record.width, room.record.height);
       const image = await deps.images.put(ownerId, fitted);
+      let photoReview:
+        | { queued: true; materialId: string; reason: 'missing_photo' | 'fetch_failed' }
+        | undefined;
+      if (swap && !swatchRef) {
+        const reason = swap.imageUrl ? 'fetch_failed' : 'missing_photo';
+        await savePhotoReview(ownerId, {
+          materialId: swap.id,
+          sku: swap.sku,
+          title: swap.title,
+          supplier: swap.supplier,
+          slot: swap.slot,
+          sourceUrl: swap.sourceUrl,
+          attemptedImageUrl: swap.imageUrl,
+          reason,
+          capturedRenderSha256: image.sha256,
+        });
+        photoReview = { queued: true, materialId: swap.id, reason };
+      }
       return {
         ...image,
         model: edit.model,
@@ -761,6 +949,8 @@ export function studioRoutes(deps: {
         inspoSha256: input.inspo,
         mode: input.mode,
         keep: input.keep,
+        usedMaterialReference: !!swatchRef,
+        ...(photoReview ? { photoReview } : {}),
       };
     }
     if (path === '/studio/read') {

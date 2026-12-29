@@ -833,6 +833,14 @@ export async function createWorkspaceServer(
         });
         return;
       }
+      if (path === '/studio/material-photo-review' && req.method === 'GET') {
+        if (!studioRoute) {
+          json(200, { items: [] });
+          return;
+        }
+        json(200, await studioRoute('/studio/material-photo-review/list', activeRepo.ownerId, {}));
+        return;
+      }
       // The studio's inspiration board: the owner's links and their agents' finds.
       if (path === '/studio/finds' && req.method === 'GET') {
         json(200, {
@@ -1409,7 +1417,11 @@ export async function createWorkspaceServer(
       }
       if (path.startsWith('/studio/') && req.method === 'POST') {
         if (!studioRoute) throw new DomainError('VALIDATION', 'Image storage is unavailable');
-        if (!providerConfigured && path !== '/studio/photo')
+        if (
+          !providerConfigured &&
+          path !== '/studio/photo' &&
+          path !== '/studio/material-photo-review'
+        )
           throw new DomainError('VALIDATION', 'Configure MUSE_API_KEY on the server first');
         let input: unknown;
         const mediaType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();

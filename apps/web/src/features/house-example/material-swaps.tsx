@@ -26,6 +26,7 @@ export type MaterialSwapItem = {
   evidenceStatus: string;
   availability: string;
   sourceUrl: string | null;
+  imageUrl?: string | null;
   specs: Record<string, unknown>;
 };
 

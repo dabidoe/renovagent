@@ -78,7 +78,7 @@ async function handleMaterialSwaps(url, env) {
     env.MATERIALS_DB.prepare(
       `SELECT id, category, seller, sku, description, package_price, package_unit,
               quantity_per_package, unit_price, price_unit, availability,
-              evidence_status, observation_date, source_url, specs_json
+              evidence_status, observation_date, source_url, image_url, specs_json
        FROM material_listing_specs
        WHERE ${where}
        ORDER BY unit_price ASC, observation_date DESC
@@ -124,6 +124,10 @@ async function handleMaterialSwaps(url, env) {
       sourceUrl:
         typeof row.source_url === 'string' && /^https?:\/\//i.test(row.source_url)
           ? row.source_url
+          : null,
+      imageUrl:
+        typeof row.image_url === 'string' && /^https?:\/\//i.test(row.image_url)
+          ? row.image_url
           : null,
       specs,
     };
