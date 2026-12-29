@@ -2700,7 +2700,7 @@ export function PaintFloorStudio({
               </p>
             )}
           </div>
-          {view === 'photo' && !photoless && (
+          {view === 'photo' && !photoless && comparisonChoices.length > 2 && (
             <div className="pf-comparison-controls">
               <label>
                 Compare
@@ -3324,18 +3324,6 @@ export function PaintFloorStudio({
                 : {})}
             />
           )}
-          <button
-            type="button"
-            className="pf-reset"
-            onClick={() => {
-              setFinishTool('paint');
-              setCompareRendered(false);
-              setView('photo');
-              showRoom();
-            }}
-          >
-            Open paint and floor toolbar at the preview
-          </button>
 
           <div className="pf-group">
             <div className="pf-group-head">

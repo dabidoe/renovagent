@@ -96,7 +96,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 30px;
-  background: #102236;
+  background: #1f3a2e;
   padding: 52px max(24px, calc((100% - 1180px) / 2));
 }
 .landing.landing-v2 .footer-invitation h2 {
@@ -105,7 +105,7 @@
   margin: 0;
 }
 .landing.landing-v2 .footer-invitation em {
-  color: #80b5ff;
+  color: #c8dfd2;
   font-style: normal;
 }
 .landing.landing-v2 .footer-invitation .landing-primary {

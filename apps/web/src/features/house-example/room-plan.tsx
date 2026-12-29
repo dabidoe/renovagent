@@ -95,35 +95,39 @@ export function RoomPlan({
   };
   return (
     <div className="pf-room-plan">
-      <div className="pf-plan-overview">
-        <div className="pf-budget-card">
-          <p>Room estimate</p>
-          <strong>
-            <RollingNumber value={finishesMinor + budget.allowanceMinor} format={money} />
-          </strong>
-          <dl>
-            <div>
-              <dt>Paint & floor · demo materials</dt>
-              <dd>{finishesIncomplete ? 'Needs measurements' : money(finishesMinor)}</dd>
-            </div>
-            <div>
-              <dt>Furniture & décor allowances</dt>
-              <dd>{money(budget.allowanceMinor)}</dd>
-            </div>
-          </dl>
-          <small>
-            {estimateNote && (
-              <>
-                {estimateNote}
-                <br />
-              </>
-            )}
-            {budget.unpriced
-              ? `${budget.unpriced} item${budget.unpriced === 1 ? '' : 's'} still to price · `
-              : ''}
-            Labor, tax & delivery separate
-          </small>
+      {!estimator && (
+        <div className="pf-plan-overview">
+          <div className="pf-budget-card">
+            <p>Room estimate</p>
+            <strong>
+              <RollingNumber value={finishesMinor + budget.allowanceMinor} format={money} />
+            </strong>
+            <dl>
+              <div>
+                <dt>Paint & floor · demo materials</dt>
+                <dd>{finishesIncomplete ? 'Needs measurements' : money(finishesMinor)}</dd>
+              </div>
+              <div>
+                <dt>Furniture & décor allowances</dt>
+                <dd>{money(budget.allowanceMinor)}</dd>
+              </div>
+            </dl>
+            <small>
+              {estimateNote && (
+                <>
+                  {estimateNote}
+                  <br />
+                </>
+              )}
+              {budget.unpriced
+                ? `${budget.unpriced} item${budget.unpriced === 1 ? '' : 's'} still to price · `
+                : ''}
+              Labor, tax & delivery separate
+            </small>
+          </div>
         </div>
+      )}
+      <div className="pf-plan-overview">
         {diagrams && (
           <details
             className="pf-work-plan pf-room-diagrams"

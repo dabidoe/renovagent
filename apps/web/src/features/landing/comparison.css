@@ -64,9 +64,13 @@
   object-fit: contain;
 }
 .price-rung:not(.is-renovagent) .price-brand img[src*='handoff'] {
-  background: #142038;
-  padding: 8px 12px;
-  border-radius: 5px;
+  background: #161614;
+  width: auto;
+  max-width: 120px;
+  height: 24px;
+  padding: 7px 12px;
+  box-sizing: content-box;
+  border-radius: 6px;
 }
 .price-product {
   margin-top: 12px;
