@@ -36,6 +36,7 @@ import { RollingNumber } from '../../components/rolling-number.js';
 import { FurniturePanel } from './furniture-panel.js';
 import { MaterialSwapsPanel, type MaterialSwapItem } from './material-swaps.js';
 import { RoomEstimator } from './room-estimator.js';
+import { ProjectPacketModal } from './project-packet.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1308,6 +1309,7 @@ export function PaintFloorStudio({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [finishTool, setFinishTool] = useState<'paint' | 'floor' | 'swaps' | null>(null);
   const [replacedDemoFloor, setReplacedDemoFloor] = useState<Record<string, boolean>>({});
+  const [packetOpen, setPacketOpen] = useState(false);
   const [swapPrompt, setSwapPrompt] = useState<{
     id: number;
     text: string;
@@ -2530,6 +2532,9 @@ export function PaintFloorStudio({
                 {saveError ? 'Retry workspace sync' : 'Save to workspace'}
               </button>
             )}
+            <button type="button" className="pf-reset" onClick={() => setPacketOpen(true)}>
+              Project packet
+            </button>
             <button
               type="button"
               className="pf-reset"
@@ -3228,6 +3233,21 @@ export function PaintFloorStudio({
           <summary>Sources</summary>
           {sources}
         </details>
+      )}
+      {packetOpen && (
+        <ProjectPacketModal
+          project={project}
+          rooms={included.map((r) => ({
+            id: r.id,
+            title: r.title,
+            size: r.size,
+            pick: picks[r.id] ?? DEFAULT_PICK,
+            takeoff: takeoffs[r.id]!,
+            items: items[r.id] ?? [],
+            demoFloorReplaced: !!replacedDemoFloor[r.id],
+          }))}
+          onClose={() => setPacketOpen(false)}
+        />
       )}
     </section>
   );
