@@ -65,6 +65,12 @@ function itemCategoryForSlot(slot: MaterialSwapSlot): StudioItem['category'] {
   return 'other';
 }
 
+function isConcealedRoughIn(item: MaterialSwapItem) {
+  return /\brough-?in\b|\bvalve body\b|\bunderlayment\b|\bthinset\b|\bbacker\b/i.test(
+    `${item.title} ${String(item.specs.product_type || '')}`,
+  );
+}
+
 export function MaterialSwapsPanel({
   roomTitle,
   floorSqFt,
@@ -275,9 +281,17 @@ export function MaterialSwapsPanel({
         <ul className="pf-swaps-list">
           {swaps.map((item) => {
             const est = swapEstimate(item, floorSqFt);
+            const packNote =
+              item.quantityPerPackage > 1 && item.packageUnit !== 'each'
+                ? ` · ${item.packageUnit}`
+                : '';
             const label =
-              `${item.title} (${item.seller}${item.sku ? ` · SKU ${item.sku}` : ''})`.slice(0, 200);
+              `${item.title}${packNote} (${item.seller}${item.sku ? ` · SKU ${item.sku}` : ''})`.slice(
+                0,
+                200,
+              );
             const alreadyAdded = addedNames.has(label.toLowerCase());
+            const canTryVisual = !!onTryInPhoto && !isConcealedRoughIn(item);
             const specBits = [
               item.specs.product_type,
               item.specs.material,
@@ -330,7 +344,7 @@ export function MaterialSwapsPanel({
                   </div>
 
                   <div className="pf-swap-actions">
-                    {onTryInPhoto && (
+                    {canTryVisual && (
                       <button
                         type="button"
                         className="pf-swap-try"
