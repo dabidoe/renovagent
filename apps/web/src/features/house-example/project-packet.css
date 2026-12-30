@@ -300,3 +300,135 @@
   font-size: 11.5px;
   color: #5c5a54;
 }
+
+.pf-cashflow {
+  display: grid;
+  gap: 14px;
+}
+
+.pf-cashflow-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f7f6f2;
+  border: 1px solid #e2dfd7;
+}
+
+.pf-cashflow-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5c5a54;
+}
+
+.pf-cashflow-controls input[type='number'] {
+  width: 140px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #d9d5cc;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+
+.pf-draw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.pf-draw-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e2dfd7;
+}
+
+.pf-draw-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.pf-draw-head span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e6f2ec;
+  color: #1f3a2e;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pf-draw-amount {
+  font-size: 18px;
+  font-weight: 700;
+  color: #161614;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-draw-card small {
+  font-size: 11px;
+  color: #5c5a54;
+}
+
+.pf-gantt {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e2dfd7;
+}
+
+.pf-gantt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.pf-gantt-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.pf-gantt-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 210px) 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.pf-gantt-label {
+  display: grid;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.pf-gantt-label small {
+  font-size: 10px;
+  color: #5c5a54;
+}
+
+.pf-gantt-track {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: #efede7;
+  overflow: hidden;
+}
+
+.pf-gantt-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: #1f3a2e;
+}

@@ -44,6 +44,8 @@ import {
 } from './material-swaps.js';
 import { RoomEstimator } from './room-estimator.js';
 import { ProjectPacketModal } from './project-packet.js';
+import { TierShowdownModal, type TierShowdownResult } from './tier-showdown-modal.js';
+import { QuoteXRayModal } from './quote-xray-modal.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1334,6 +1336,9 @@ export function PaintFloorStudio({
   >({});
   const [surfaceBusy, setSurfaceBusy] = useState(false);
   const [surfaceError, setSurfaceError] = useState('');
+  const [hoveredSurface, setHoveredSurface] = useState<string | null>(null);
+  const [showdownOpen, setShowdownOpen] = useState(false);
+  const [quoteXRayOpen, setQuoteXRayOpen] = useState(false);
   const detectSurfaces = async () => {
     if (!room?.photo.src || surfaceBusy) return;
     const existing = surfacesByRoom[room.id];
@@ -2649,6 +2654,12 @@ export function PaintFloorStudio({
                 {saveError ? 'Retry workspace sync' : 'Save to workspace'}
               </button>
             )}
+            <button type="button" className="pf-reset" onClick={() => setShowdownOpen(true)}>
+              3-Tier Showdown
+            </button>
+            <button type="button" className="pf-reset" onClick={() => setQuoteXRayOpen(true)}>
+              Quote X-Ray
+            </button>
             <button type="button" className="pf-reset" onClick={() => setPacketOpen(true)}>
               Project packet
             </button>
@@ -2908,14 +2919,63 @@ export function PaintFloorStudio({
                   Finishes preview · adjust paint, floor, or photo ideas below.
                 </p>
               )}
-              <BeforeAfter
-                room={room}
-                pick={pick}
-                pending={pending || null}
-                floorUnavailable={!!(workKey && floorErrors[workKey])}
-                allowDownload
-                compare={view === 'photo'}
-              />
+              <div className="pf-photo-stage">
+                <BeforeAfter
+                  room={room}
+                  pick={pick}
+                  pending={pending || null}
+                  floorUnavailable={!!(workKey && floorErrors[workKey])}
+                  allowDownload
+                  compare={view === 'photo'}
+                />
+                {surfacesByRoom[room.id]?.visible && !!surfacesByRoom[room.id]?.surfaces.length && (
+                  <div className="pf-ar-overlay" role="group" aria-label="Detected room surface hotspots">
+                    {surfacesByRoom[room.id]!.surfaces.map((s) => {
+                      const cx = ((s.box.left + s.box.right) / 2) * 100;
+                      const cy = ((s.box.top + s.box.bottom) / 2) * 100;
+                      const isHot = hoveredSurface === s.key;
+                      return (
+                        <div key={`ar-${s.key}`}>
+                          {isHot && (
+                            <div
+                              className="pf-ar-box"
+                              style={{
+                                left: `${s.box.left * 100}%`,
+                                top: `${s.box.top * 100}%`,
+                                width: `${Math.max(2, (s.box.right - s.box.left) * 100)}%`,
+                                height: `${Math.max(2, (s.box.bottom - s.box.top) * 100)}%`,
+                              }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="pf-ar-pin"
+                            style={{ left: `${cx}%`, top: `${cy}%` }}
+                            onMouseEnter={() => setHoveredSurface(s.key)}
+                            onMouseLeave={() => setHoveredSurface(null)}
+                            onFocus={() => setHoveredSurface(s.key)}
+                            onBlur={() => setHoveredSurface(null)}
+                            onClick={() => {
+                              setHoveredSurface(null);
+                              setToolsOpen(false);
+                              if (s.key === 'wall') {
+                                setFinishTool('paint');
+                                setView('photo');
+                              } else {
+                                setSwapSlot(s.key);
+                                setFinishTool('swaps');
+                              }
+                            }}
+                          >
+                            <span className="pf-ar-pin-dot" aria-hidden="true" />
+                            <span>{s.label}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               {surfacesByRoom[room.id]?.visible && !!surfacesByRoom[room.id]?.surfaces.length && (
                 <div className="pf-surface-pins" role="group" aria-label="Detected room surfaces">
                   {surfacesByRoom[room.id]!.surfaces.map((s) => (
@@ -3436,6 +3496,62 @@ export function PaintFloorStudio({
             demoFloorReplaced: !!replacedDemoFloor[r.id],
           }))}
           onClose={() => setPacketOpen(false)}
+        />
+      )}
+      {showdownOpen && (
+        <TierShowdownModal
+          roomTitle={room.title}
+          onRun={async (prompt) => {
+            const shaMatch = /\/design-images\/([a-f0-9]{64})/.exec(room.photo.src);
+            let sha256 = shaMatch?.[1];
+            if (!sha256) {
+              const blob = await (await fetch(room.photo.src)).blob();
+              const data = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(blob);
+              });
+              const stored = (await workspaceRequest('/studio/photo', {
+                data,
+                name: room.photo.src.split('/').pop() || 'room.jpg',
+                origin: 'listing-example',
+              })) as { sha256: string };
+              sha256 = stored.sha256;
+            }
+            return (await workspaceRequest('/studio/tier-showdown', {
+              sha256,
+              prompt,
+              ...(room.size ? { roomWidthFt: room.size.xFt, roomLengthFt: room.size.yFt } : {}),
+              renderPreviews: true,
+            })) as TierShowdownResult;
+          }}
+          onApplyTier={(chosenTier, studioItems) => {
+            if (chosenTier.preview?.sha256) {
+              keepInspired(room.id, imageUrl(chosenTier.preview.sha256));
+              setRenderSource((all) => ({ ...all, [room.id]: 'photo' }));
+              showRoom();
+            }
+            setItems((current) => {
+              const existing = current[room.id] ?? [];
+              const seen = new Set(existing.map((i) => i.name.trim().toLowerCase()));
+              const fresh = studioItems.filter((i) => !seen.has(i.name.trim().toLowerCase()));
+              return fresh.length
+                ? { ...current, [room.id]: [...existing, ...fresh].slice(0, 100) }
+                : current;
+            });
+            if (chosenTier.lines.some((l) => l.slot === 'floor')) {
+              setReplacedDemoFloor((current) => ({ ...current, [room.id]: true }));
+            }
+          }}
+          onClose={() => setShowdownOpen(false)}
+        />
+      )}
+      {quoteXRayOpen && (
+        <QuoteXRayModal
+          roomTitle={room.title}
+          floorSqFt={room.size ? room.size.xFt * room.size.yFt : 120}
+          onClose={() => setQuoteXRayOpen(false)}
         />
       )}
     </section>

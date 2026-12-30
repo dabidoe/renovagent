@@ -19,6 +19,11 @@ import {
   type SwapSlot,
 } from './room-scale.js';
 import {
+  auditContractorBid,
+  buildThreeTierPackages,
+  type ParsedBidLine,
+} from './quote-engine.js';
+import {
   FLOOR_STYLES,
   floorStyle,
   namedPaint,
@@ -443,6 +448,23 @@ const requests = {
       style: z.string().trim().max(300).default(''),
     })
     .strict(),
+  tierShowdown: z
+    .object({
+      sha256: sha,
+      prompt: z.string().trim().min(3).max(400),
+      roomWidthFt: z.number().min(3).max(60).optional(),
+      roomLengthFt: z.number().min(3).max(60).optional(),
+      renderPreviews: z.boolean().default(true),
+    })
+    .strict(),
+  auditQuote: z
+    .object({
+      bidText: z.string().trim().max(12000).default(''),
+      bidImageSha256: sha.optional(),
+      roomKind: z.string().trim().max(60).default('room'),
+      floorSqFt: z.number().min(10).max(3000).default(120),
+    })
+    .strict(),
   quickQuote: z
     .object({
       sha256: sha,
@@ -782,6 +804,251 @@ export function studioRoutes(deps: {
               permission: 'uploaded by the owner',
             },
       );
+    }
+    if (path === '/studio/tier-showdown') {
+      const input = requests.tierShowdown.parse(raw);
+      const room = await stored(ownerId, input.sha256);
+      const surfKey = `${ownerId}\n${input.sha256}`;
+      let scan = await readCache(surfaceCache, 'surfaces', surfKey);
+      if (!scan) {
+        if (!deps.providers.surfaces)
+          throw new DomainError(
+            'VALIDATION',
+            'Surface detection is unavailable in this environment',
+          );
+        deps.spend(ownerId, 'read');
+        const media = imageMediaType(room.bytes);
+        const format = media === 'image/png' ? 'png' : 'jpg';
+        scan = await deps.providers.surfaces({ format, bytes: room.bytes });
+        await writeCache(surfaceCache, 'surfaces', surfKey, scan, 400);
+      }
+      const scale = estimateRoomScaleFromSurfaces(
+        scan,
+        { width: room.record.width, height: room.record.height },
+        { widthFt: input.roomWidthFt, lengthFt: input.roomLengthFt },
+      );
+      const targetSlots = resolveTargetSlots(input.prompt, scan).slice(0, 3);
+      const materialsBase = (
+        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
+      ).replace(/\/+$/, '');
+      const poolsBySlot: Record<SwapSlot, CatalogSwapCandidate[]> = {
+        floor: [],
+        tile: [],
+        countertop: [],
+        fixture: [],
+        lighting: [],
+        'door-window': [],
+      };
+      await Promise.all(
+        targetSlots.map(async (slot) => {
+          try {
+            const res = await fetch(
+              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=30`,
+              { signal: AbortSignal.timeout(8000) },
+            );
+            if (!res.ok) return;
+            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
+            poolsBySlot[slot] = (data.swaps ?? []).filter(
+              (c) =>
+                c.unitPrice > 0 &&
+                c.packagePrice > 0 &&
+                !/\brough-?in\b|\bvalve body\b|\bunderlayment\b|\bthinset\b|\bbacker\b/i.test(
+                  `${c.title} ${String(c.specs?.product_type ?? '')}`,
+                ),
+            );
+          } catch {
+            // Keep empty pool if catalog fetch fails.
+          }
+        }),
+      );
+      const packages = buildThreeTierPackages(targetSlots, poolsBySlot, scale, scan.room.kind);
+      const tiers = await Promise.all(
+        packages.map(async (pkg) => {
+          if (!input.renderPreviews || !pkg.lines.length) {
+            return { ...pkg, preview: null };
+          }
+          const swatchRef = pkg.primarySwatchUrl
+            ? await fetchSafeSwatchImage(pkg.primarySwatchUrl)
+            : null;
+          const refHash = swatchRef ? sha256Of(swatchRef.bytes) : 'none';
+          const cacheKey = `${ownerId}\n${sha256Of(
+            new TextEncoder().encode(
+              JSON.stringify({
+                v: 'tier-showdown-v1',
+                tier: pkg.tier,
+                sha256: input.sha256,
+                refHash,
+                brief: pkg.combinedBrief,
+              }),
+            ),
+          )}`;
+          const cached = await readCache(restyleCache, 'restyle', cacheKey);
+          if (cached && typeof cached.sha256 === 'string') {
+            return {
+              ...pkg,
+              preview: {
+                sha256: cached.sha256,
+                cached: true,
+                estimatedCostUsd: 0,
+                model: String(cached.model ?? 'muse-image-2.0'),
+              },
+            };
+          }
+          try {
+            deps.spend(ownerId, 'repaint');
+            const edit = await deps.providers.repaint({
+              image: { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
+              references: swatchRef ? [swatchRef] : [],
+              prompt: restylePrompt(
+                pkg.lines.slice(0, 2).map((l) => ({
+                  target: l.slotLabel,
+                  becomes: l.candidate.title.slice(0, 100),
+                })),
+                undefined,
+                { mode: 'refresh', hasReference: !!swatchRef, brief: pkg.combinedBrief },
+              ),
+            });
+            const fitted = await fitImage(edit.bytes, room.record.width, room.record.height);
+            const image = await deps.images.put(ownerId, fitted);
+            await writeCache(
+              restyleCache,
+              'restyle',
+              cacheKey,
+              { sha256: image.sha256, model: edit.model },
+              200,
+            );
+            return {
+              ...pkg,
+              preview: {
+                sha256: image.sha256,
+                cached: false,
+                estimatedCostUsd: 0.01,
+                model: edit.model,
+              },
+            };
+          } catch {
+            return { ...pkg, preview: null };
+          }
+        }),
+      );
+      return {
+        room: scan.room,
+        scale,
+        tiers,
+      };
+    }
+    if (path === '/studio/audit-quote') {
+      const input = requests.auditQuote.parse(raw);
+      if (!input.bidText && !input.bidImageSha256) {
+        throw new DomainError(
+          'VALIDATION',
+          'Paste contractor quote text or upload a photo of the estimate first',
+        );
+      }
+      const images: { bytes: Uint8Array; mediaType: string }[] = [];
+      if (input.bidImageSha256) {
+        const storedBid = await stored(ownerId, input.bidImageSha256);
+        images.push({ bytes: storedBid.bytes, mediaType: imageMediaType(storedBid.bytes) });
+      }
+      deps.spend(ownerId, 'read');
+      const bidSchema = {
+        type: 'object',
+        additionalProperties: false,
+        required: ['lines'],
+        properties: {
+          lines: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['description', 'category', 'quotedUsd', 'quantity', 'unit'],
+              properties: {
+                description: { type: 'string' },
+                category: {
+                  type: 'string',
+                  enum: [
+                    'floor',
+                    'tile',
+                    'countertop',
+                    'fixture',
+                    'lighting',
+                    'door-window',
+                    'plumbing',
+                    'electrical',
+                    'demo',
+                    'labor',
+                    'permit',
+                    'other',
+                  ],
+                },
+                quotedUsd: { type: 'number' },
+                quantity: { type: ['number', 'null'] },
+                unit: { type: ['string', 'null'] },
+              },
+            },
+          },
+        },
+      } as const;
+      const parsedRes = await deps.providers.read({
+        schema: bidSchema,
+        ...(images.length ? { images } : {}),
+        prompt: `Extract every priced line item from this contractor renovation quote (${input.roomKind}, approx ${input.floorSqFt} sq ft). Do NOT invent prices or combine separate lines; only include items with an explicit dollar amount (quotedUsd > 0). Return JSON matching the schema.\n\nQuote text:\n${input.bidText || '(See attached estimate image)'}`,
+      });
+      const extracted = (parsedRes.result as { lines?: ParsedBidLine[] })?.lines ?? [];
+      const validLines = extracted.filter(
+        (l) => typeof l.description === 'string' && l.description.trim() && Number.isFinite(l.quotedUsd) && l.quotedUsd > 0,
+      );
+      if (!validLines.length) {
+        throw new DomainError(
+          'VALIDATION',
+          'Could not find priced line items in that quote. Include dollar amounts for each line.',
+        );
+      }
+      const materialsBase = (
+        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
+      ).replace(/\/+$/, '');
+      const catalogRanges: Partial<
+        Record<SwapSlot, { minUnitUsd: number; maxUnitUsd: number; unit: string }>
+      > = {};
+      const slotsToCheck: SwapSlot[] = [
+        'floor',
+        'tile',
+        'countertop',
+        'fixture',
+        'lighting',
+        'door-window',
+      ];
+      await Promise.all(
+        slotsToCheck.map(async (slot) => {
+          try {
+            const res = await fetch(
+              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=30`,
+              { signal: AbortSignal.timeout(8000) },
+            );
+            if (!res.ok) return;
+            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
+            const prices = (data.swaps ?? [])
+              .map((s) => s.unitPrice)
+              .filter((p) => Number.isFinite(p) && p > 0)
+              .sort((a, b) => a - b);
+            if (prices.length) {
+              catalogRanges[slot] = {
+                minUnitUsd: prices[0]!,
+                maxUnitUsd: prices[prices.length - 1]!,
+                unit: data.swaps![0]!.priceUnit || 'each',
+              };
+            }
+          } catch {
+            // Leave slot benchmark absent if catalog is unreachable.
+          }
+        }),
+      );
+      const report = auditContractorBid(validLines, {
+        floorSqFt: input.floorSqFt,
+        roomKind: input.roomKind,
+        catalogRanges,
+      });
+      return { ...report, model: parsedRes.model };
     }
     if (path === '/studio/quick-quote') {
       const input = requests.quickQuote.parse(raw);
@@ -1252,6 +1519,8 @@ export function studioRoutes(deps: {
         '/studio/photo': 'Photo upload',
         '/studio/read': 'Room analysis',
         '/studio/quick-quote': 'Room redo estimate',
+        '/studio/tier-showdown': '3-tier redo showdown',
+        '/studio/audit-quote': 'Contractor quote audit',
         '/studio/surfaces': 'Surface detection',
         '/studio/walls': 'Wall outlines',
         '/studio/floor': 'Floor preview',

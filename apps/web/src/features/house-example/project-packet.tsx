@@ -263,8 +263,10 @@ export function ProjectPacketModal({
   rooms: ProjectPacketRoom[];
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'buylist' | 'schedule'>('overview');
+  const [tab, setTab] = useState<'overview' | 'buylist' | 'schedule' | 'cashflow'>('overview');
   const [phaseDays, setPhaseDays] = useState<Record<string, number>>({});
+  const [contingencyPct, setContingencyPct] = useState(10);
+  const [laborBudgetUsd, setLaborBudgetUsd] = useState(0);
 
   const consolidated = useMemo(() => buildConsolidatedLines(rooms), [rooms]);
   const basePhases = useMemo(() => buildTradeSequence(rooms), [rooms]);
@@ -511,6 +513,14 @@ export function ProjectPacketModal({
           >
             Trade sequence <span>{phases.length}</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'cashflow'}
+            onClick={() => setTab('cashflow')}
+          >
+            Cashflow &amp; Gantt
+          </button>
         </div>
 
         {tab === 'overview' && (
@@ -656,6 +666,96 @@ export function ProjectPacketModal({
               Auto-sequenced from your selected rooms and swaps. Adjust working days to match crew
               availability and lead times.
             </p>
+          </div>
+        )}
+
+        {tab === 'cashflow' && (
+          <div className="pf-packet-panel pf-cashflow">
+            <div className="pf-cashflow-controls">
+              <label>
+                Estimated labor &amp; trades ($)
+                <input
+                  type="number"
+                  min={0}
+                  max={500000}
+                  step={250}
+                  value={laborBudgetUsd || ''}
+                  placeholder="0"
+                  onChange={(e) => setLaborBudgetUsd(Math.max(0, Number(e.target.value) || 0))}
+                />
+              </label>
+              <label>
+                Contingency ({contingencyPct}%)
+                <input
+                  type="range"
+                  min={0}
+                  max={20}
+                  step={5}
+                  value={contingencyPct}
+                  onChange={(e) => setContingencyPct(Number(e.target.value))}
+                />
+              </label>
+            </div>
+
+            {(() => {
+              const baseMinor = grandMaterialsMinor + Math.round(laborBudgetUsd * 100);
+              const totalWithContMinor = Math.round(baseMinor * (1 + contingencyPct / 100));
+              const milestones = [
+                { label: '1. Contract deposit (cap ≤10%)', pct: 10, gate: 'Signed scope & insurance verified' },
+                { label: '2. Material drop & rough-in start', pct: 30, gate: 'Materials on site + rough-in inspection' },
+                { label: '3. Finishes, tile & cabinetry', pct: 35, gate: 'Surfaces installed & dry-fit checked' },
+                { label: '4. Final walkthrough & punchlist', pct: 25, gate: 'All punchlist items + lien waiver signed' },
+              ];
+              let cursorDay = 0;
+              return (
+                <>
+                  <div className="pf-draw-grid">
+                    {milestones.map((m) => (
+                      <div key={m.label} className="pf-draw-card">
+                        <div className="pf-draw-head">
+                          <strong>{m.label}</strong>
+                          <span>{m.pct}%</span>
+                        </div>
+                        <div className="pf-draw-amount">
+                          {money(Math.round((totalWithContMinor * m.pct) / 100))}
+                        </div>
+                        <small>{m.gate}</small>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pf-gantt">
+                    <div className="pf-gantt-head">
+                      <strong>Visual trade schedule ({totalDays} working days)</strong>
+                      <small>≈ {Math.max(1, Math.ceil(totalDays / 5))} work weeks</small>
+                    </div>
+                    <div className="pf-gantt-rows">
+                      {phases.map((p) => {
+                        const startPct = totalDays > 0 ? (cursorDay / totalDays) * 100 : 0;
+                        const widthPct = totalDays > 0 ? Math.max(4, (p.days / totalDays) * 100) : 100;
+                        const dayRange = `Day ${cursorDay + 1}–${cursorDay + p.days}`;
+                        cursorDay += p.days;
+                        return (
+                          <div key={`gantt-${p.id}`} className="pf-gantt-row">
+                            <div className="pf-gantt-label">
+                              <span>{p.title}</span>
+                              <small>{dayRange}</small>
+                            </div>
+                            <div className="pf-gantt-track">
+                              <div
+                                className="pf-gantt-bar"
+                                style={{ left: `${startPct}%`, width: `${widthPct}%` }}
+                                title={`${p.title}: ${p.days} day(s)`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
       </div>
