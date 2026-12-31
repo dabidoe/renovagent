@@ -422,7 +422,7 @@ export function createWorkspaceMcpServer(
             .map((project) => ({
               id: project.id,
               propertyId: project.propertyId,
-              name: project.name,
+              name: projectOrganization(doc, project.id).privateName ?? project.name,
               spaceIds: project.spaceIds,
               revision: project.revision,
               createdAt: project.createdAt,
@@ -438,11 +438,12 @@ export function createWorkspaceMcpServer(
   if (canPropose)
     server.tool(
       'organize_project',
-      'Assign a project to a named folder or change its reversible archive state. Does not delete, publish, share, or modify any project contents.',
+      'Set a private display name, assign a folder or change reversible archive state. Does not delete, publish, share, or modify project contents or public names.',
       {
         projectId: id,
         folder: z.string().trim().min(1).max(80).nullable().optional(),
         archived: z.boolean().optional(),
+        privateName: z.string().trim().min(1).max(300).nullable().optional(),
       },
       { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       async (input) => {
@@ -461,7 +462,8 @@ export function createWorkspaceMcpServer(
     { readOnlyHint: true, openWorldHint: false },
     async ({ projectId }) => {
       try {
-        const { workspace } = await repository.read();
+        const doc = await repository.read();
+        const { workspace } = doc;
         const project = workspace.projects[projectId];
         if (!project) throw new DomainError('NOT_FOUND', `Unknown project ${projectId}`);
         const property = workspace.properties[project.propertyId];
@@ -471,7 +473,7 @@ export function createWorkspaceMcpServer(
         return text({
           project: {
             id: project.id,
-            name: project.name,
+            name: projectOrganization(doc, project.id).privateName ?? project.name,
             revision: project.revision,
             property: { id: property.id, name: property.name, revision: property.revision },
           },

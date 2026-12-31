@@ -44,7 +44,12 @@ export type Aggregate = {
   blobs: StoredBlob[];
   jobs: PhotoJob[];
   // Owner-only navigation metadata; it does not change domain facts or delete projects.
-  projectOrganization?: { projectId: string; folder: string | null; archived: boolean }[];
+  projectOrganization?: {
+    projectId: string;
+    folder: string | null;
+    archived: boolean;
+    privateName?: string | null;
+  }[];
 };
 // One document per attachment, so an owner's total is no longer capped at
 // 16 MB. Each document holds one upload (the API caps a blob at 12 MB base64).

@@ -37,7 +37,7 @@ export function connectionContext(
           : [];
       return {
         id: project.id,
-        name: project.name,
+        name: organization.find((o) => o.projectId === project.id)?.privateName ?? project.name,
         revision: project.revision,
         lastActivity: latest,
         notebookUrl: `${origin}/#project/${encodeURIComponent(project.id)}/notebook`,

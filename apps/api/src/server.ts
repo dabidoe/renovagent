@@ -641,7 +641,7 @@ export async function createWorkspaceServer(
                 return {
                   id: project.id,
                   ...projectOrganization(doc, project.id),
-                  name: project.name,
+                  name: projectOrganization(doc, project.id).privateName ?? project.name,
                   createdAt: project.createdAt,
                   rooms:
                     a?.payload.kind === 'studio-design'
@@ -661,6 +661,7 @@ export async function createWorkspaceServer(
               projectId: id,
               folder: z.string().trim().min(1).max(80).nullable().optional(),
               archived: z.boolean().optional(),
+              privateName: z.string().trim().min(1).max(300).nullable().optional(),
             })
             .strict()
             .parse(await body(req));
@@ -805,12 +806,16 @@ export async function createWorkspaceServer(
               limit: z.coerce.number().int().min(1).max(100).default(50),
             })
             .parse(Object.fromEntries(url.searchParams));
-          const { workspace } = await activeRepo.read();
+          const doc = await activeRepo.read();
+          const { workspace } = doc;
           const project = workspace.projects[projectId];
           if (!project) throw new DomainError('NOT_FOUND', 'No such project');
           const studio = workspace.artifacts[`${projectId}:studio-design`]?.at(-1);
           json(200, {
-            project,
+            project: {
+              ...project,
+              name: projectOrganization(doc, projectId).privateName ?? project.name,
+            },
             designRevision: studio?.payload.kind === 'studio-design' ? studio.revision : null,
             ...(await notebook.list(projectId, filters)),
             messages: workspace.messages.filter((m) => m.projectId === projectId).slice(-30),
@@ -897,14 +902,17 @@ export async function createWorkspaceServer(
       }
       const savedDesign = path.match(/^\/studio-designs\/([^/]+)(?:\/([1-9][0-9]*))?$/);
       if (savedDesign && req.method === 'GET') {
-        json(
-          200,
-          await readStudioDesign(
-            activeRepo,
-            decodeURIComponent(savedDesign[1]!),
-            savedDesign[2] ? Number(savedDesign[2]) : undefined,
-          ),
+        const projectId = decodeURIComponent(savedDesign[1]!);
+        const saved = await readStudioDesign(
+          activeRepo,
+          projectId,
+          savedDesign[2] ? Number(savedDesign[2]) : undefined,
         );
+        const doc = await activeRepo.read();
+        json(200, {
+          ...saved,
+          privateDisplayName: projectOrganization(doc, projectId).privateName ?? null,
+        });
         return;
       }
       if (savedPlan && req.method === 'GET') {

@@ -88,7 +88,12 @@ import {
 } from './paint-floor.js';
 
 const pickStore = (projectId: string) => `renovagent.studio.${projectId}.picks.v1`;
-export type SavedStudioDesign = { projectId: string; revision: number; snapshot: StudioDesign };
+export type SavedStudioDesign = {
+  projectId: string;
+  revision: number;
+  snapshot: StudioDesign;
+  privateDisplayName?: string | null;
+};
 function loadPicks(project: HouseProject): Record<string, RoomPick> {
   const starting = project.starting ?? {};
   try {

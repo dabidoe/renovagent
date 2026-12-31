@@ -331,3 +331,9 @@
     max-width: 100%;
   }
 }
+.ra-admin-folder-edit {
+  flex-wrap: wrap;
+}
+.ra-admin-folder-edit label {
+  flex: 1 1 115px;
+}

@@ -35,6 +35,7 @@ export function AdminPanel() {
   const [folderFilter, setFolderFilter] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [folderDraft, setFolderDraft] = useState('');
+  const [privateNameDraft, setPrivateNameDraft] = useState('');
   const [organizeBusy, setOrganizeBusy] = useState(false);
   const [organizeError, setOrganizeError] = useState('');
   const [name, setName] = useState('');
@@ -145,7 +146,10 @@ export function AdminPanel() {
       (!folderFilter || p.folder === folderFilter) &&
       p.name.toLowerCase().includes(q.trim().toLowerCase()),
   );
-  async function organize(p: ProjectRow, change: { folder?: string | null; archived?: boolean }) {
+  async function organize(
+    p: ProjectRow,
+    change: { folder?: string | null; archived?: boolean; privateName?: string | null },
+  ) {
     if (!ownerId || organizeBusy) return;
     setOrganizeBusy(true);
     setOrganizeError('');
@@ -157,7 +161,14 @@ export function AdminPanel() {
       });
       setProjects((rows) =>
         rows.map((row) =>
-          row.id === p.id ? { ...row, folder: result.folder, archived: result.archived } : row,
+          row.id === p.id
+            ? {
+                ...row,
+                name: result.name ?? row.name,
+                folder: result.folder,
+                archived: result.archived,
+              }
+            : row,
         ),
       );
       setEditing(null);
@@ -292,10 +303,11 @@ export function AdminPanel() {
                           onClick={() => {
                             setEditing(editing === p.id ? null : p.id);
                             setFolderDraft(p.folder ?? '');
+                            setPrivateNameDraft(p.name);
                           }}
-                          aria-label={`Move ${p.name} to folder`}
+                          aria-label={`Edit ${p.name} name and folder`}
                         >
-                          Folder
+                          Edit
                         </button>
                         <button
                           className="ra-admin-text"
@@ -307,6 +319,15 @@ export function AdminPanel() {
                         </button>
                         {editing === p.id && (
                           <div className="ra-admin-folder-edit">
+                            <label>
+                              <span className="ra-admin-sr">Private project name</span>
+                              <input
+                                value={privateNameDraft}
+                                maxLength={300}
+                                placeholder="Private project name"
+                                onChange={(e) => setPrivateNameDraft(e.target.value)}
+                              />
+                            </label>
                             <label>
                               <span className="ra-admin-sr">Folder name</span>
                               <input
@@ -320,7 +341,10 @@ export function AdminPanel() {
                             <button
                               disabled={organizeBusy}
                               onClick={() =>
-                                void organize(p, { folder: folderDraft.trim() || null })
+                                void organize(p, {
+                                  folder: folderDraft.trim() || null,
+                                  privateName: privateNameDraft.trim() || null,
+                                })
                               }
                             >
                               Save

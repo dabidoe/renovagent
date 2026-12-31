@@ -7,11 +7,12 @@ export const organizationSchema = z
     projectId: id,
     folder: z.string().trim().min(1).max(80).nullable().optional(),
     archived: z.boolean().optional(),
+    privateName: z.string().trim().min(1).max(300).nullable().optional(),
   })
   .strict()
   .refine(
-    (x) => x.folder !== undefined || x.archived !== undefined,
-    'Choose a folder or archive state',
+    (x) => x.folder !== undefined || x.archived !== undefined || x.privateName !== undefined,
+    'Choose a name, folder or archive state',
   );
 
 export function projectOrganization(doc: Aggregate, projectId: string) {
@@ -20,6 +21,7 @@ export function projectOrganization(doc: Aggregate, projectId: string) {
       projectId,
       folder: null,
       archived: false,
+      privateName: null,
     }
   );
 }
@@ -34,12 +36,13 @@ export async function organizeProject(repo: MongoWorkspaceRepository, raw: unkno
       ...prior,
       ...(input.folder !== undefined ? { folder: input.folder } : {}),
       ...(input.archived !== undefined ? { archived: input.archived } : {}),
+      ...(input.privateName !== undefined ? { privateName: input.privateName } : {}),
     };
     // CAS updates preserve concurrent note/design edits. No project content changes.
     doc.projectOrganization = [
       ...(doc.projectOrganization ?? []).filter((x) => x.projectId !== input.projectId),
       next,
     ];
-    return next;
+    return { ...next, name: next.privateName ?? doc.workspace.projects[input.projectId]!.name };
   });
 }

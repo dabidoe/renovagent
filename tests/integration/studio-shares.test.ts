@@ -12,6 +12,7 @@ import { StudioPlanStore } from '../../apps/api/src/studio-plans.js';
 import { AccountService, ACCOUNT_COOKIE } from '../../apps/api/src/accounts.js';
 import { MongoWorkspaceRepository } from '../../apps/api/src/repository.js';
 import { createWorkspaceServer } from '../../apps/api/src/server.js';
+import { organizeProject } from '../../apps/api/src/project-organization.js';
 import { DesignImageStore, normalizeImage } from '../../apps/api/src/design-images.js';
 import { saveStudioDesign, readStudioDesign } from '../../apps/api/src/studio-designs.js';
 import { uploadedOwnStudio } from '../../apps/web/src/features/house-example/own-analysis.js';
@@ -58,6 +59,10 @@ test(
       expectedRevision: 0,
       snapshot,
     });
+    await organizeProject(owner, {
+      projectId: saved.projectId,
+      privateName: 'Private house label - never share',
+    });
     const { server } = await createWorkspaceServer(
       repo,
       'share-test',
@@ -85,6 +90,15 @@ test(
       assert.match(session.headers.get('set-cookie')!, /Max-Age=31536000/);
       const guestSession = await accounts.sessions.findOne({ userId: guest.user._id });
       assert.ok(guestSession!.expiresAt.getTime() > Date.now() + 364 * 86400_000);
+      const privateResult = await (
+        await api(
+          '/studio-designs/' + encodeURIComponent(saved.projectId) + '/1',
+          undefined,
+          cookie,
+        )
+      ).json();
+      assert.equal(privateResult.privateDisplayName, 'Private house label - never share');
+      assert.equal(privateResult.snapshot.project.address, 'QA shared guest room');
       const input = { projectId: saved.projectId, revision: 1, requestId: 'share-one' };
       assert.equal((await api('/studio-designs/share', input)).status, 403);
       const created = await api('/studio-designs/share', input, cookie);
@@ -110,6 +124,7 @@ test(
       assert.equal(publicResult.status, 200);
       const shown = await publicResult.json();
       assert.equal(shown.snapshot.project.address, 'QA shared guest room');
+      assert.doesNotMatch(JSON.stringify(shown), /Private house label - never share/);
       assert.equal(shown.ownerId, undefined);
       assert.equal(shown.projectId, undefined);
       assert.match(shown.snapshot.project.rooms[0].photo.src, /shared-designs/);

@@ -44,6 +44,7 @@ export function SavedDesign({ projectId, revision }: { projectId: string; revisi
   return (
     <>
       <nav className="notebook-shortcut" aria-label="Project pages">
+        {design.privateDisplayName && <strong>{design.privateDisplayName} · </strong>}
         <a href={`#project/${encodeURIComponent(projectId)}/notebook`}>
           Project notebook · notes, photos &amp; links
         </a>

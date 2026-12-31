@@ -50,7 +50,11 @@ try {
       if (path.endsWith('/admin/projects/organize')) {
         const b = route.request().postDataJSON();
         return route.fulfill({
-          json: { folder: b.folder ?? 'Personal', archived: b.archived ?? false },
+          json: {
+            name: b.privateName ?? 'Existing project',
+            folder: b.folder ?? 'Personal',
+            archived: b.archived ?? false,
+          },
         });
       }
       if (path.endsWith('/admin/projects/start')) {
@@ -68,8 +72,8 @@ try {
     await page.getByRole('searchbox', { name: 'Search projects' }).fill('nonexistent');
     assert.equal(await page.getByText('No matching projects.').isVisible(), true);
     await page.getByRole('searchbox', { name: 'Search projects' }).fill('');
-    await page.getByRole('button', { name: 'Move Existing project to folder' }).click();
-    await page.getByLabel('Folder name', {exact:true}).fill('Personal');
+    await page.getByRole('button', { name: 'Edit Existing project name and folder' }).click();
+    await page.getByLabel('Folder name', { exact: true }).fill('Personal');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Personal ·', { exact: false }).waitFor();
     await page.getByRole('button', { name: 'Archive Existing project' }).click();

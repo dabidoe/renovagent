@@ -423,12 +423,14 @@ test(
         projectId: result.projectId,
         folder: 'Renovations',
         archived: true,
+        privateName: 'Private house label',
       };
       assert.equal((await post('/admin/projects/organize', bob, org)).status, 403);
       assert.equal((await post('/admin/projects/organize', alice, org)).status, 200);
       const archived = await (await get('/admin/overview', alice)).json();
       assert.equal(archived.projects[0].folder, 'Renovations');
       assert.equal(archived.projects[0].archived, true);
+      assert.equal(archived.projects[0].name, 'Private house label');
       assert.equal(
         (
           await post('/admin/projects/organize', alice, {
@@ -446,6 +448,9 @@ test(
       const notebook = await (
         await get('/projects/' + encodeURIComponent(result.projectId) + '/notebook', alice)
       ).json();
+      assert.equal(notebook.project.name, 'Private house label');
+      const stored = await (await get('', alice)).json();
+      assert.equal(stored.projects[result.projectId].name, payload.name);
       assert.equal(notebook.entries.length, 1);
       assert.equal(notebook.entries[0].content.text, payload.brief);
       assert.deepEqual((await (await get('/admin/overview', bob)).json()).projects, []);
