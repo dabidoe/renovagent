@@ -5,7 +5,13 @@ import { SignInChoices } from '../connect/sign-in.js';
 import { loadOwnIntake } from './own-intake-draft.js';
 import { ownStudioDraftId, ownStudioStore, resumeOwnStudioHash } from './own-studio-route.js';
 
-type Entry = { id: string; name: string; revision?: number; rooms?: number };
+type Entry = {
+  id: string;
+  name: string;
+  revision?: number;
+  rooms?: number;
+  folder?: string | null;
+};
 export function ProjectLibrary() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -85,6 +91,31 @@ export function ProjectLibrary() {
         if (!live) return;
         setSession(s);
         if (s.mode === 'account' && !s.signedIn) return;
+        if (s.mode === 'account' && s.signedIn && s.user && !s.user.guest) {
+          const overview = (await workspaceRequest('/admin/overview')) as {
+            projects: {
+              id: string;
+              name: string;
+              rooms: number;
+              designRevision?: number;
+              folder?: string | null;
+              archived?: boolean;
+            }[];
+          };
+          if (live)
+            setEntries(
+              overview.projects
+                .filter((p) => !p.archived)
+                .map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  rooms: p.rooms,
+                  revision: p.designRevision,
+                  folder: p.folder,
+                })),
+            );
+          return;
+        }
         const workspace = workspaceSchema.parse(await workspaceRequest(''));
         if (!live) return;
         setEntries(
@@ -206,6 +237,7 @@ export function ProjectLibrary() {
               <article key={entry.id}>
                 <h2>{entry.name}</h2>
                 <p>
+                  {entry.folder && <>{entry.folder} · </>}
                   {entry.revision
                     ? `${entry.rooms} room${entry.rooms === 1 ? '' : 's'} · saved revision ${entry.revision}`
                     : 'Project notes and planning'}

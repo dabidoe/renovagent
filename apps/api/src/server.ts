@@ -4,6 +4,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { DomainError, id, moneySchema } from '@renovagent/contracts';
 import { MongoWorkspaceRepository } from './repository.js';
+import {
+  organizationSchema,
+  organizeProject,
+  projectOrganization,
+} from './project-organization.js';
 import { PhotoWorker, requestPhotoJob, publicJob, type StoredPhotoJob } from './photo-jobs.js';
 import {
   AccountService,
@@ -615,14 +620,19 @@ export async function createWorkspaceServer(
       }
       // The admin surface is an account-scoped project console, not a superuser
       // dashboard. The same owner repository is used for every read and write.
-      if (path === '/admin/overview' || path === '/admin/projects/start') {
+      if (
+        path === '/admin/overview' ||
+        path === '/admin/projects/start' ||
+        path === '/admin/projects/organize'
+      ) {
         if (accountMode) {
           const operator = await accounts!.getSession(cookies[ACCOUNT_COOKIE] || '');
           if (!operator || operator.guest || operator._id !== activeRepo.ownerId)
             throw new DomainError('FORBIDDEN', 'Sign in to your owner account');
         }
         if (path === '/admin/overview' && req.method === 'GET') {
-          const { workspace } = await activeRepo.read();
+          const doc = await activeRepo.read();
+          const { workspace } = doc;
           json(200, {
             ownerId: activeRepo.ownerId,
             projects: Object.values(workspace.projects)
@@ -630,6 +640,7 @@ export async function createWorkspaceServer(
                 const a = workspace.artifacts[`${project.id}:studio-design`]?.at(-1);
                 return {
                   id: project.id,
+                  ...projectOrganization(doc, project.id),
                   name: project.name,
                   createdAt: project.createdAt,
                   rooms:
@@ -641,6 +652,21 @@ export async function createWorkspaceServer(
               })
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
           });
+          return;
+        }
+        if (path === '/admin/projects/organize' && req.method === 'POST') {
+          const { ownerId, ...input } = z
+            .object({
+              ownerId: id,
+              projectId: id,
+              folder: z.string().trim().min(1).max(80).nullable().optional(),
+              archived: z.boolean().optional(),
+            })
+            .strict()
+            .parse(await body(req));
+          if (ownerId !== activeRepo.ownerId)
+            throw new DomainError('FORBIDDEN', 'Account changed; reload the admin panel');
+          json(200, await organizeProject(activeRepo, organizationSchema.parse(input)));
           return;
         }
         if (path === '/admin/projects/start' && req.method === 'POST') {

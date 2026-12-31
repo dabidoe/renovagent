@@ -23,6 +23,7 @@ import {
   type ScopeDraft,
   type Workspace,
 } from '@renovagent/contracts';
+import { organizeProject, projectOrganization } from './project-organization.js';
 import { MongoWorkspaceRepository, OWNER } from './repository.js';
 import { CatalogStore } from './catalog.js';
 import {
@@ -73,6 +74,7 @@ const CAPABILITIES = {
     ...NOTEBOOK_WRITE_TOOLS,
     'list_homes',
     'list_projects',
+    'organize_project',
     'get_project_context',
     'review_scope',
     'export_contractor_handoff',
@@ -268,6 +270,7 @@ export function createWorkspaceMcpServer(
     access?: McpAccess;
     transport?: 'stdio' | 'streamable-http';
     initialWorkspace?: Workspace;
+    initialOrganization?: import('./repository.js').Aggregate['projectOrganization'];
     agent?: string;
     images?: DesignImageStore;
     // Saved studio plans (hosted endpoint): the credential's name and the site's address.
@@ -288,6 +291,7 @@ export function createWorkspaceMcpServer(
         (canPropose ||
           ![
             ...NOTEBOOK_WRITE_TOOLS,
+            'organize_project',
             'start_project',
             'draft_scope',
             'build_design_options',
@@ -318,6 +322,7 @@ export function createWorkspaceMcpServer(
                 options.initialWorkspace,
                 options.plans?.origin ?? 'https://renovagent.app',
                 options.access ?? 'propose',
+                options.initialOrganization,
               ),
             ) +
             '\nEND WORKSPACE DATA.\n'
@@ -339,7 +344,7 @@ export function createWorkspaceMcpServer(
     {},
     { readOnlyHint: true, openWorldHint: false },
     async () => {
-      const { workspace } = await repository.read();
+      const { workspace, projectOrganization } = await repository.read();
       const legacyPlans = options.plans
         ? await options.plans.store.plans
             .find({ ownerId: repository.ownerId }, { projection: { title: 1, createdAt: 1 } })
@@ -353,6 +358,7 @@ export function createWorkspaceMcpServer(
           workspace,
           options.plans?.origin ?? 'https://renovagent.app',
           canPropose ? 'propose' : 'read',
+          projectOrganization,
         ),
         standalonePlans: legacyPlans.map((p) => ({
           planId: p._id,
@@ -402,14 +408,16 @@ export function createWorkspaceMcpServer(
 
   server.tool(
     'list_projects',
-    'List projects in the authorized workspace, optionally filtered to one home.',
-    { propertyId: id.optional() },
+    'List active projects in the authorized workspace; optionally filter to one home or include archived projects.',
+    { propertyId: id.optional(), includeArchived: z.boolean().optional() },
     { readOnlyHint: true, openWorldHint: false },
-    async ({ propertyId }) => {
+    async ({ propertyId, includeArchived }) => {
       try {
-        const { workspace } = await repository.read();
+        const doc = await repository.read();
+        const { workspace } = doc;
         return text(
           Object.values(workspace.projects)
+            .filter((p) => includeArchived || !projectOrganization(doc, p.id).archived)
             .filter((project) => !propertyId || project.propertyId === propertyId)
             .map((project) => ({
               id: project.id,
@@ -418,6 +426,7 @@ export function createWorkspaceMcpServer(
               spaceIds: project.spaceIds,
               revision: project.revision,
               createdAt: project.createdAt,
+              ...projectOrganization(doc, project.id),
             })),
         );
       } catch (error) {
@@ -425,6 +434,25 @@ export function createWorkspaceMcpServer(
       }
     },
   );
+
+  if (canPropose)
+    server.tool(
+      'organize_project',
+      'Assign a project to a named folder or change its reversible archive state. Does not delete, publish, share, or modify any project contents.',
+      {
+        projectId: id,
+        folder: z.string().trim().min(1).max(80).nullable().optional(),
+        archived: z.boolean().optional(),
+      },
+      { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      async (input) => {
+        try {
+          return text(await organizeProject(repository, input));
+        } catch (error) {
+          failure(error);
+        }
+      },
+    );
 
   server.tool(
     'get_project_context',
@@ -1070,6 +1098,7 @@ async function main() {
   const server = createWorkspaceMcpServer(repository, catalog, {
     images: new DesignImageStore(client.db()),
     initialWorkspace: initial.workspace,
+    initialOrganization: initial.projectOrganization,
   });
   const transport = new StdioServerTransport();
   const shutdown = async () => {

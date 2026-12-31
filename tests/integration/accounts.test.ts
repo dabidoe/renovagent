@@ -418,6 +418,31 @@ test(
       const list = await (await get('/admin/overview', alice)).json();
       assert.equal(list.projects.length, 1);
       assert.equal(list.projects[0].name, payload.name);
+      const org = {
+        ownerId: a.ownerId,
+        projectId: result.projectId,
+        folder: 'Renovations',
+        archived: true,
+      };
+      assert.equal((await post('/admin/projects/organize', bob, org)).status, 403);
+      assert.equal((await post('/admin/projects/organize', alice, org)).status, 200);
+      const archived = await (await get('/admin/overview', alice)).json();
+      assert.equal(archived.projects[0].folder, 'Renovations');
+      assert.equal(archived.projects[0].archived, true);
+      assert.equal(
+        (
+          await post('/admin/projects/organize', alice, {
+            ownerId: a.ownerId,
+            projectId: result.projectId,
+            archived: false,
+          })
+        ).status,
+        200,
+      );
+      const restored = await (await get('/admin/overview', alice)).json();
+      assert.equal(restored.projects[0].archived, false);
+      assert.equal(restored.projects[0].folder, 'Renovations');
+
       const notebook = await (
         await get('/projects/' + encodeURIComponent(result.projectId) + '/notebook', alice)
       ).json();

@@ -47,6 +47,12 @@ try {
           },
         });
       }
+      if (path.endsWith('/admin/projects/organize')) {
+        const b = route.request().postDataJSON();
+        return route.fulfill({
+          json: { folder: b.folder ?? 'Personal', archived: b.archived ?? false },
+        });
+      }
       if (path.endsWith('/admin/projects/start')) {
         writes.push(route.request().postDataJSON());
         return route.fulfill({ json: { projectId: 'new-project' } });
@@ -62,6 +68,19 @@ try {
     await page.getByRole('searchbox', { name: 'Search projects' }).fill('nonexistent');
     assert.equal(await page.getByText('No matching projects.').isVisible(), true);
     await page.getByRole('searchbox', { name: 'Search projects' }).fill('');
+    await page.getByRole('button', { name: 'Move Existing project to folder' }).click();
+    await page.getByLabel('Folder name', {exact:true}).fill('Personal');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Personal ·', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Archive Existing project' }).click();
+    await page.getByRole('button', { name: 'Archive (1)', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Existing project' }).count(), 0);
+    await page.getByRole('button', { name: 'Archive (1)', exact: true }).click();
+    await page.getByRole('heading', { name: 'Existing project' }).waitFor();
+    await page.getByRole('button', { name: 'Restore Existing project' }).click();
+    await page.getByRole('button', { name: 'Active', exact: true }).click();
+    await page.getByRole('heading', { name: 'Existing project' }).waitFor();
+
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,

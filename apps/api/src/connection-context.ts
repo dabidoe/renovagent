@@ -1,3 +1,4 @@
+import type { Aggregate } from './repository.js';
 import type { Workspace } from '@renovagent/contracts';
 import { notebookEntries } from './project-notebook.js';
 
@@ -5,8 +6,10 @@ export function connectionContext(
   workspace: Workspace,
   origin: string,
   access: 'read' | 'propose' = 'propose',
+  organization: Aggregate['projectOrganization'] = [],
 ) {
   const projects = Object.values(workspace.projects)
+    .filter((p) => !organization.some((o) => o.projectId === p.id && o.archived))
     .map((project) => {
       const entries = notebookEntries(workspace, project.id);
       const artifacts = Object.values(workspace.artifacts)
@@ -133,8 +136,9 @@ export function initialConnectionContext(
   workspace: Workspace,
   origin: string,
   access: 'read' | 'propose',
+  organization: Aggregate['projectOrganization'] = [],
 ) {
-  const context = connectionContext(workspace, origin, access);
+  const context = connectionContext(workspace, origin, access, organization);
   const projects = [...context.projects].sort(
     (a, b) =>
       Number(b.id === context.suggestedProjectId) - Number(a.id === context.suggestedProjectId),

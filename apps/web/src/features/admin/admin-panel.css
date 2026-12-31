@@ -250,3 +250,84 @@
     font-size: 11px;
   }
 }
+.ra-admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 14px;
+}
+.ra-admin-tabs {
+  display: flex;
+  gap: 4px;
+  background: #f2f6f3;
+  border-radius: 8px;
+  padding: 3px;
+}
+.ra-admin-tabs button {
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-weight: 650;
+  font-size: 12px;
+  cursor: pointer;
+  color: #52656a;
+}
+.ra-admin-tabs button[aria-pressed='true'] {
+  background: white;
+  color: #1f4c40;
+  box-shadow: 0 1px 3px #0001;
+}
+.ra-admin-filters select {
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid #c5d2cc;
+  border-radius: 6px;
+  background: white;
+  color: #162b30;
+}
+.ra-admin-row-actions {
+  flex-shrink: 1;
+  justify-content: flex-end;
+  align-items: center;
+}
+.ra-admin-row-actions button {
+  font-size: 12px;
+  padding: 2px;
+  white-space: nowrap;
+}
+.ra-admin-folder-edit {
+  display: flex;
+  flex-basis: 100%;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.ra-admin-folder-edit label {
+  min-width: 0;
+  flex: 1;
+}
+.ra-admin-folder-edit input {
+  font-size: 12px;
+  padding: 6px;
+}
+.ra-admin-folder {
+  color: #246453;
+  font-weight: 650;
+}
+@media (max-width: 760px) {
+  .ra-admin-list article {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ra-admin-row-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .ra-admin-folder-edit {
+    max-width: 100%;
+  }
+}

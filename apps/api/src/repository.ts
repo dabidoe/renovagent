@@ -43,6 +43,8 @@ export type Aggregate = {
   // `ensure()` moves them to `workspace_blobs`; it stays empty afterwards.
   blobs: StoredBlob[];
   jobs: PhotoJob[];
+  // Owner-only navigation metadata; it does not change domain facts or delete projects.
+  projectOrganization?: { projectId: string; folder: string | null; archived: boolean }[];
 };
 // One document per attachment, so an owner's total is no longer capped at
 // 16 MB. Each document holds one upload (the API caps a blob at 12 MB base64).

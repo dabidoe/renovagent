@@ -400,6 +400,25 @@ test(
         const listed = await client.callTool({ name: 'list_projects', arguments: {} });
         assert.ok(!listed.isError);
         assert.match(JSON.stringify(listed), /Alice renovation/);
+        const created = await project.json();
+        const organized = await client.callTool({
+          name: 'organize_project',
+          arguments: { projectId: created.projectId, folder: 'Personal', archived: true },
+        });
+        assert.ok(!organized.isError);
+        const active = await client.callTool({ name: 'list_projects', arguments: {} });
+        assert.doesNotMatch(JSON.stringify(active), /Alice renovation/);
+        const all = await client.callTool({
+          name: 'list_projects',
+          arguments: { includeArchived: true },
+        });
+        assert.match(JSON.stringify(all), /Alice renovation/);
+        assert.match(JSON.stringify(all), /Personal/);
+        const restored = await client.callTool({
+          name: 'organize_project',
+          arguments: { projectId: created.projectId, archived: false },
+        });
+        assert.ok(!restored.isError);
       } finally {
         await client.close();
       }

@@ -9,6 +9,8 @@ type ProjectRow = {
   createdAt: string;
   rooms: number;
   designRevision?: number;
+  folder?: string | null;
+  archived?: boolean;
 };
 
 export function isOwnerSession(session: SessionInfo | null) {
@@ -29,6 +31,12 @@ export function AdminPanel() {
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [q, setQ] = useState('');
+  const [archiveView, setArchiveView] = useState(false);
+  const [folderFilter, setFolderFilter] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [folderDraft, setFolderDraft] = useState('');
+  const [organizeBusy, setOrganizeBusy] = useState(false);
+  const [organizeError, setOrganizeError] = useState('');
   const [name, setName] = useState('');
   const [brief, setBrief] = useState('');
   const [busy, setBusy] = useState(false);
@@ -127,7 +135,38 @@ export function AdminPanel() {
       setBusy(false);
     }
   }
-  const visible = projects.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const activeProjects = projects.filter((p) => !p.archived);
+  const folders = [
+    ...new Set(projects.map((p) => p.folder).filter((f): f is string => !!f)),
+  ].sort();
+  const visible = projects.filter(
+    (p) =>
+      Boolean(p.archived) === archiveView &&
+      (!folderFilter || p.folder === folderFilter) &&
+      p.name.toLowerCase().includes(q.trim().toLowerCase()),
+  );
+  async function organize(p: ProjectRow, change: { folder?: string | null; archived?: boolean }) {
+    if (!ownerId || organizeBusy) return;
+    setOrganizeBusy(true);
+    setOrganizeError('');
+    try {
+      const result = await workspaceRequest('/admin/projects/organize', {
+        ownerId,
+        projectId: p.id,
+        ...change,
+      });
+      setProjects((rows) =>
+        rows.map((row) =>
+          row.id === p.id ? { ...row, folder: result.folder, archived: result.archived } : row,
+        ),
+      );
+      setEditing(null);
+    } catch (e) {
+      setOrganizeError(e instanceof Error ? e.message : 'Could not organize project.');
+    } finally {
+      setOrganizeBusy(false);
+    }
+  }
   return (
     <section className="ra-admin" aria-labelledby="admin-title">
       <header className="ra-admin-head">
@@ -161,15 +200,15 @@ export function AdminPanel() {
         <>
           <div className="ra-admin-metrics" aria-label="Workspace summary">
             <div>
-              <b>{projects.length}</b>
+              <b>{activeProjects.length}</b>
               <span>Projects</span>
             </div>
             <div>
-              <b>{projects.filter((p) => p.designRevision).length}</b>
+              <b>{activeProjects.filter((p) => p.designRevision).length}</b>
               <span>Saved designs</span>
             </div>
             <div>
-              <b>{projects.filter((p) => !p.designRevision).length}</b>
+              <b>{activeProjects.filter((p) => !p.designRevision).length}</b>
               <span>Planning projects</span>
             </div>
           </div>
@@ -187,6 +226,47 @@ export function AdminPanel() {
                   />
                 </label>
               </div>
+              <div className="ra-admin-filters">
+                <div className="ra-admin-tabs" aria-label="Projects filter">
+                  <button
+                    aria-pressed={!archiveView}
+                    onClick={() => {
+                      setArchiveView(false);
+                      setFolderFilter('');
+                    }}
+                  >
+                    Active
+                  </button>
+                  <button
+                    aria-pressed={archiveView}
+                    onClick={() => {
+                      setArchiveView(true);
+                      setFolderFilter('');
+                    }}
+                  >
+                    Archive ({projects.length - activeProjects.length})
+                  </button>
+                </div>
+                {folders.length > 0 && (
+                  <label>
+                    <span className="ra-admin-sr">Folder</span>
+                    <select value={folderFilter} onChange={(e) => setFolderFilter(e.target.value)}>
+                      <option value="">All folders</option>
+                      {folders.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {organizeError && <p role="alert">{organizeError}</p>}
+              <datalist id="ra-admin-folders">
+                {folders.map((f) => (
+                  <option key={f} value={f} />
+                ))}
+              </datalist>
               {visible.length ? (
                 <div className="ra-admin-list">
                   {visible.map((p) => (
@@ -194,6 +274,7 @@ export function AdminPanel() {
                       <div>
                         <h3>{p.name}</h3>
                         <small>
+                          {p.folder && <span className="ra-admin-folder">{p.folder} · </span>}
                           {p.designRevision
                             ? `${p.rooms} rooms · Design rev ${p.designRevision}`
                             : 'Planning · Notebook'}
@@ -206,6 +287,46 @@ export function AdminPanel() {
                           </a>
                         )}
                         <a href={`#project/${encodeURIComponent(p.id)}/notebook`}>Open ↗</a>
+                        <button
+                          className="ra-admin-text"
+                          onClick={() => {
+                            setEditing(editing === p.id ? null : p.id);
+                            setFolderDraft(p.folder ?? '');
+                          }}
+                          aria-label={`Move ${p.name} to folder`}
+                        >
+                          Folder
+                        </button>
+                        <button
+                          className="ra-admin-text"
+                          disabled={organizeBusy}
+                          onClick={() => void organize(p, { archived: !p.archived })}
+                          aria-label={`${p.archived ? 'Restore' : 'Archive'} ${p.name}`}
+                        >
+                          {p.archived ? 'Restore' : 'Archive'}
+                        </button>
+                        {editing === p.id && (
+                          <div className="ra-admin-folder-edit">
+                            <label>
+                              <span className="ra-admin-sr">Folder name</span>
+                              <input
+                                placeholder="Folder name (blank = none)"
+                                list="ra-admin-folders"
+                                maxLength={80}
+                                value={folderDraft}
+                                onChange={(e) => setFolderDraft(e.target.value)}
+                              />
+                            </label>
+                            <button
+                              disabled={organizeBusy}
+                              onClick={() =>
+                                void organize(p, { folder: folderDraft.trim() || null })
+                              }
+                            >
+                              Save
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </article>
                   ))}

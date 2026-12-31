@@ -268,6 +268,7 @@ export function mcpEndpoint(
         access: grant.access,
         agent: grant.name,
         initialWorkspace: initial.workspace,
+        initialOrganization: initial.projectOrganization,
         transport: 'streamable-http',
         ...(options.images ? { images: options.images } : {}),
         ...(options.plans
