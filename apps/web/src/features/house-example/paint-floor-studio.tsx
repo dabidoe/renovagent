@@ -2929,7 +2929,11 @@ export function PaintFloorStudio({
                   compare={view === 'photo'}
                 />
                 {surfacesByRoom[room.id]?.visible && !!surfacesByRoom[room.id]?.surfaces.length && (
-                  <div className="pf-ar-overlay" role="group" aria-label="Detected room surface hotspots">
+                  <div
+                    className="pf-ar-overlay"
+                    role="group"
+                    aria-label="Detected room surface hotspots"
+                  >
                     {surfacesByRoom[room.id]!.surfaces.map((s) => {
                       const cx = ((s.box.left + s.box.right) / 2) * 100;
                       const cy = ((s.box.top + s.box.bottom) / 2) * 100;
@@ -3228,6 +3232,9 @@ export function PaintFloorStudio({
       <div className="pf-canvas-actions">
         <button type="button" className="pf-reset" onClick={showPlan}>
           Room list & budget
+        </button>
+        <button type="button" className="pf-reset" onClick={() => setListOpen(true)}>
+          Shopping list
         </button>
       </div>
       <section

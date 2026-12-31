@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { workspaceSchema } from '@renovagent/contracts';
+import { workspaceSchema, studioDesignSchema, type StudioDesign } from '@renovagent/contracts';
 import { workspaceRequest, type SessionInfo } from '../../adapters/http/project-repository.js';
 import { SignInChoices } from '../connect/sign-in.js';
 import { loadOwnIntake } from './own-intake-draft.js';
@@ -13,6 +13,52 @@ export function ProjectLibrary() {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [importDraft, setImportDraft] = useState<{
+    snapshot: StudioDesign;
+    requestId: string;
+  } | null>(null);
+  const [importError, setImportError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const ownerAccount =
+    session?.mode === 'account' && session.signedIn && !!session.user && !session.user.guest;
+  async function readImport(file?: File) {
+    setImportDraft(null);
+    setImportError('');
+    if (!file) return;
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error('Project files must be under 8 MB.');
+      const snapshot = studioDesignSchema.parse(JSON.parse(await file.text()));
+      setImportDraft({ snapshot, requestId: crypto.randomUUID() });
+    } catch {
+      setImportError('This is not a valid Renovagent studio design JSON file.');
+    }
+  }
+  async function saveImport() {
+    if (!importDraft || !ownerAccount || importing) return;
+    setImporting(true);
+    setImportError('');
+    try {
+      const current = (await workspaceRequest('/session')) as SessionInfo;
+      if (
+        current.mode !== 'account' ||
+        !current.signedIn ||
+        !current.user ||
+        current.user.guest ||
+        current.user.email !== session?.user?.email
+      )
+        throw new Error('Your account changed. Sign in again before importing.');
+      const result = (await workspaceRequest('/studio-designs', {
+        requestId: importDraft.requestId,
+        expectedRevision: 0,
+        snapshot: importDraft.snapshot,
+      })) as { projectId: string; revision: number };
+      window.location.hash = `#design/${encodeURIComponent(result.projectId)}/${result.revision}`;
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Could not import project.');
+    } finally {
+      setImporting(false);
+    }
+  }
   const recoveryHash = resumeOwnStudioHash();
   useEffect(() => {
     let live = true;
@@ -76,6 +122,34 @@ export function ProjectLibrary() {
           <a href="#new-project">New project</a> · <a href="#notebook">Start project notes</a>
         </div>
       </header>
+      {ownerAccount && (
+        <article className="project-library-draft">
+          <h2>Import a project</h2>
+          <p>
+            Open a validated Studio design JSON in your account. Imports create a new private
+            project, never overwrite an existing one or create a share link.
+          </p>
+          <label>
+            Studio design file{' '}
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={importing}
+              onChange={(e) => void readImport(e.currentTarget.files?.[0])}
+            />
+          </label>
+          {importDraft && (
+            <p>
+              {importDraft.snapshot.project.address} · {importDraft.snapshot.project.rooms.length}{' '}
+              rooms ·{' '}
+              <button disabled={importing} onClick={() => void saveImport()}>
+                {importing ? 'Importing…' : 'Import private project'}
+              </button>
+            </p>
+          )}
+          {importError && <p role="alert">{importError}</p>}
+        </article>
+      )}
       {draft && (
         <article className="project-library-draft">
           <h2>Your current studio</h2>

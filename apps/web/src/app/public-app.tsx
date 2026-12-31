@@ -162,6 +162,9 @@ export function PublicApp() {
           <a href="#connect" aria-current={hash === '#connect' ? 'page' : undefined}>
             Connect
           </a>
+          <a href="#projects" aria-current={hash === '#projects' ? 'page' : undefined}>
+            My projects
+          </a>
           <AccountAccess />
         </nav>
       </header>
