@@ -46,6 +46,9 @@ type Request = {
   state?: string;
   codeChallenge: string;
   expiresAt: Date;
+  device?: true;
+  deviceStatus?: 'pending' | 'approved' | 'denied';
+  deviceOwnerId?: string;
 };
 type Code = Request & { ownerId: string };
 class OAuthError extends Error {
@@ -86,7 +89,11 @@ export class McpOAuth {
         'NOT_FOUND',
         'Pairing request is invalid or expired. Start connecting again in your agent.',
       );
-    const request = await this.requests.findOne({ _id: id, expiresAt: { $gt: new Date() } });
+    const request = await this.requests.findOne({
+      _id: id,
+      expiresAt: { $gt: new Date() },
+      $or: [{ device: { $ne: true } }, { deviceStatus: 'pending' }],
+    });
     if (!request)
       throw new DomainError(
         'NOT_FOUND',
@@ -101,6 +108,7 @@ export class McpOAuth {
       callback: r.redirectUri,
       access: r.scope.split(' ').includes(PROPOSE) ? 'propose' : 'read',
       expiresAt: r.expiresAt,
+      ...(r.device ? { device: true } : {}),
     };
   }
   async decide(id: string, ownerId: string, approve: boolean) {
@@ -110,6 +118,21 @@ export class McpOAuth {
         'VALIDATION',
         'Up to five connections at a time; remove one on the connection page first.',
       );
+    if (r.device) {
+      // Do not redirect a code or credential into the user's browser. The
+      // requesting agent alone has the private proof needed to collect it.
+      const accepted = await this.requests.findOneAndUpdate(
+        { _id: id, device: true, deviceStatus: 'pending', expiresAt: { $gt: new Date() } },
+        {
+          $set: approve
+            ? { deviceStatus: 'approved', deviceOwnerId: ownerId }
+            : { deviceStatus: 'denied' },
+        },
+      );
+      if (!accepted)
+        throw new DomainError('CONFLICT', 'This pairing request has already been answered.');
+      return { redirect: r.redirectUri };
+    }
     const taken = await this.requests.findOneAndDelete({ _id: id, expiresAt: { $gt: new Date() } });
     if (!taken)
       throw new DomainError(
@@ -179,6 +202,8 @@ export class McpOAuth {
                 issuer: origin,
                 authorization_endpoint: `${origin}/oauth/authorize`,
                 token_endpoint: `${origin}/oauth/token`,
+                renovagent_device_start_endpoint: `${origin}/oauth/device/start`,
+                renovagent_device_token_endpoint: `${origin}/oauth/device/token`,
                 registration_endpoint: `${origin}/oauth/register`,
                 revocation_endpoint: `${origin}/oauth/revoke`,
                 response_types_supported: ['code'],
@@ -241,7 +266,13 @@ export class McpOAuth {
       }
       if (
         req.method !== 'POST' ||
-        !['/oauth/register', '/oauth/token', '/oauth/revoke'].includes(path)
+        ![
+          '/oauth/register',
+          '/oauth/token',
+          '/oauth/revoke',
+          '/oauth/device/start',
+          '/oauth/device/token',
+        ].includes(path)
       ) {
         json(404, { error: 'invalid_request' });
         return true;
@@ -255,6 +286,93 @@ export class McpOAuth {
         chunks.push(b);
       }
       const raw = Buffer.concat(chunks).toString('utf8');
+      // Optional RenovAgent-native agent pairing for clients without a
+      // reachable redirect listener. This does not alter standard OAuth.
+      if (path === '/oauth/device/start') {
+        if (!req.headers['content-type']?.startsWith('application/json'))
+          invalid('Pairing requires JSON');
+        const input = z
+          .object({
+            client_name: z.string().trim().min(1).max(60),
+            code_challenge: opaque,
+            scope: z.enum([READ, `${READ} ${PROPOSE}`]).default(READ),
+            resource: z.string(),
+          })
+          .strict()
+          .parse(JSON.parse(raw));
+        if (input.resource !== resource) invalid('The resource must be this site’s /mcp URL');
+        const id = secret();
+        await this.requests.insertOne({
+          _id: id,
+          clientId: `device:${id}`,
+          name: input.client_name,
+          redirectUri: `${approvalOrigin}/#connect`,
+          resource,
+          scope: input.scope,
+          codeChallenge: input.code_challenge,
+          expiresAt: new Date(Date.now() + 10 * 60_000),
+          device: true,
+          deviceStatus: 'pending',
+        });
+        json(201, {
+          request_id: id,
+          approval_url: `${approvalOrigin}/#connect/approve/${id}`,
+          expires_in: 600,
+          interval: 5,
+        });
+        return true;
+      }
+      if (path === '/oauth/device/token') {
+        if (!req.headers['content-type']?.startsWith('application/json'))
+          invalid('Pairing requires JSON');
+        const input = z
+          .object({
+            request_id: opaque,
+            code_verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/),
+            resource: z.string(),
+          })
+          .strict()
+          .parse(JSON.parse(raw));
+        if (input.resource !== resource) invalid('The resource must be this site’s /mcp URL');
+        const filter = {
+          _id: input.request_id,
+          device: true as const,
+          resource,
+          codeChallenge: challenge(input.code_verifier),
+          expiresAt: { $gt: new Date() },
+        };
+        const request = await this.requests.findOne(filter);
+        if (!request)
+          throw new OAuthError('invalid_grant', 'Request is invalid, expired or already collected');
+        if (request.deviceStatus === 'pending')
+          throw new OAuthError('authorization_pending', 'Await owner approval');
+        if (request.deviceStatus === 'denied')
+          throw new OAuthError('access_denied', 'Owner declined the request');
+        if (!request.deviceOwnerId) throw new OAuthError('invalid_grant', 'Missing approved owner');
+        if ((await this.access.active(request.deviceOwnerId)).length >= 5)
+          throw new OAuthError('access_denied', 'Remove an existing connection and reconnect');
+        const taken = await this.requests.findOneAndDelete({
+          ...filter,
+          deviceStatus: 'approved',
+          deviceOwnerId: request.deviceOwnerId,
+        });
+        if (!taken) throw new OAuthError('invalid_grant', 'Request already collected');
+        const { token } = await this.access.issue({
+          ownerId: request.deviceOwnerId,
+          name: taken.name,
+          access: taken.scope.split(' ').includes(PROPOSE) ? 'propose' : 'read',
+          hours: 8760,
+          clientId: taken.clientId,
+          resource,
+        });
+        json(200, {
+          access_token: token,
+          token_type: 'Bearer',
+          expires_in: 365 * 86400,
+          scope: taken.scope,
+        });
+        return true;
+      }
       if (path === '/oauth/register') {
         if (!req.headers['content-type']?.startsWith('application/json'))
           invalid('Registration requires JSON');

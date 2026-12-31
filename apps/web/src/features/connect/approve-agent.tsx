@@ -3,13 +3,20 @@ import { workspaceRequest } from '../../adapters/http/project-repository.js';
 import { SignInChoices } from './sign-in.js';
 import './connect-agent.css';
 
-type Request = { name: string; callback: string; access: 'read' | 'propose'; expiresAt: string };
+type Request = {
+  name: string;
+  callback: string;
+  access: 'read' | 'propose';
+  expiresAt: string;
+  device?: boolean;
+};
 export function ApproveAgent({ requestId }: { requestId: string }) {
   const [request, setRequest] = useState<Request | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [account, setAccount] = useState('');
+  const [completed, setCompleted] = useState('');
   const load = async () => {
     setError('');
     try {
@@ -36,7 +43,11 @@ export function ApproveAgent({ requestId }: { requestId: string }) {
     setError('');
     try {
       const result = await workspaceRequest(`/agent-pairing/${requestId}`, { approve });
-      window.location.assign(result.redirect);
+      if (request?.device) {
+        setCompleted(approve ? 'Connected. Return to your agent chat.' : 'Connection cancelled.');
+        setRequest(null);
+        setBusy(false);
+      } else window.location.assign(result.redirect);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not finish connecting.');
       setBusy(false);
@@ -48,7 +59,9 @@ export function ApproveAgent({ requestId }: { requestId: string }) {
         <h1>Connect your agent.</h1>
       </header>
       <section className="ca-card">
-        {signedOut ? (
+        {completed ? (
+          <p role="status">{completed}</p>
+        ) : signedOut ? (
           <>
             <h2>Choose your Renovagent workspace.</h2>
             <p>
@@ -70,10 +83,14 @@ export function ApproveAgent({ requestId }: { requestId: string }) {
               You keep control of approvals and purchases. Access expires in one year. Remove it at
               any time on the connection page.
             </p>
-            <p>
-              Return address supplied by this agent:{' '}
-              <code style={{ overflowWrap: 'anywhere' }}>{request.callback}</code>
-            </p>
+            {request.device ? (
+              <p>No key or code to copy. Approve here, then return to your agent.</p>
+            ) : (
+              <p>
+                Return address supplied by this agent:{' '}
+                <code style={{ overflowWrap: 'anywhere' }}>{request.callback}</code>
+              </p>
+            )}
             <p className="ca-note">
               Approve only if you started this connection in your agent. The agent name is supplied
               by that app.

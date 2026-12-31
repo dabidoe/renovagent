@@ -334,3 +334,86 @@ test(
       );
     }),
 );
+
+test(
+  'agent link approval collects a single PKCE-bound grant without exposing a browser secret',
+  { skip: !uri },
+  () =>
+    fixture(async ({ origin, api, alice, bob, access, pairing }) => {
+      const resource = origin + '/mcp';
+      const verifier = randomBytes(32).toString('base64url');
+      const start = async () => {
+        const response = await post(
+          origin + '/oauth/device/start',
+          {
+            client_name: 'Hershel test',
+            scope: 'renovagent:read renovagent:propose',
+            resource,
+            code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+          },
+          true,
+        );
+        assert.equal(response.status, 201);
+        return response.json();
+      };
+      const poll = (request_id: string, code_verifier = verifier) =>
+        post(origin + '/oauth/device/token', { request_id, code_verifier, resource }, true);
+      const d = await start();
+      assert.ok(d.approval_url.endsWith('#connect/approve/' + d.request_id));
+      assert.equal((await (await poll(d.request_id)).json()).error, 'authorization_pending');
+      assert.equal(
+        (await (await poll(d.request_id, randomBytes(32).toString('base64url'))).json()).error,
+        'invalid_grant',
+      );
+      assert.equal((await api('/agent-pairing/' + d.request_id)).status, 403);
+      assert.equal(
+        (await (await api('/agent-pairing/' + d.request_id, undefined, alice)).json()).device,
+        true,
+      );
+      const project = await api(
+        '/projects/start',
+        { requestId: 'alice-test', name: 'Alice renovation', brief: 'No measurements' },
+        alice,
+      );
+      assert.equal(project.status, 200);
+      const approved = await api('/agent-pairing/' + d.request_id, { approve: true }, alice);
+      assert.equal(approved.status, 200);
+      const browserResult = await approved.json();
+      assert.equal(new URL(browserResult.redirect).hash, '#connect');
+      assert.equal(new URL(browserResult.redirect).search, '');
+      assert.equal(
+        (await api('/agent-pairing/' + d.request_id, { approve: true }, bob)).status,
+        404,
+      );
+      const both = await Promise.all([poll(d.request_id), poll(d.request_id)]);
+      assert.equal(both.filter((r) => r.status === 200).length, 1);
+      const token = await both.find((r) => r.status === 200)!.json();
+      const grant = await access.authenticate(token.access_token);
+      assert.equal(grant?.access, 'propose');
+      const client = new Client({ name: 'device-test', version: '1' });
+      try {
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            requestInit: { headers: { Authorization: 'Bearer ' + token.access_token } },
+          }),
+        );
+        const listed = await client.callTool({ name: 'list_projects', arguments: {} });
+        assert.ok(!listed.isError);
+        assert.match(JSON.stringify(listed), /Alice renovation/);
+      } finally {
+        await client.close();
+      }
+      const denied = await start();
+      assert.equal(
+        (await api('/agent-pairing/' + denied.request_id, { approve: false }, alice)).status,
+        200,
+      );
+      assert.equal((await (await poll(denied.request_id)).json()).error, 'access_denied');
+      const expired = await start();
+      await pairing.requests.updateOne(
+        { _id: expired.request_id },
+        { $set: { expiresAt: new Date(Date.now() - 1000) } },
+      );
+      assert.equal((await (await poll(expired.request_id)).json()).error, 'invalid_grant');
+    }),
+);

@@ -7,6 +7,7 @@ function isApiPath(pathname) {
     pathname === '/mcp' ||
     pathname.startsWith('/mcp/') ||
     pathname.startsWith('/api/') ||
+    pathname.startsWith('/oauth/') ||
     pathname.startsWith('/.well-known/')
   );
 }
