@@ -613,6 +613,72 @@ export async function createWorkspaceServer(
         )
           throw new DomainError('FORBIDDEN', 'Open the local workspace session first');
       }
+      // The admin surface is an account-scoped project console, not a superuser
+      // dashboard. The same owner repository is used for every read and write.
+      if (path === '/admin/overview' || path === '/admin/projects/start') {
+        if (accountMode) {
+          const operator = await accounts!.getSession(cookies[ACCOUNT_COOKIE] || '');
+          if (!operator || operator.guest || operator._id !== activeRepo.ownerId)
+            throw new DomainError('FORBIDDEN', 'Sign in to your owner account');
+        }
+        if (path === '/admin/overview' && req.method === 'GET') {
+          const { workspace } = await activeRepo.read();
+          json(200, {
+            ownerId: activeRepo.ownerId,
+            projects: Object.values(workspace.projects)
+              .map((project) => {
+                const a = workspace.artifacts[`${project.id}:studio-design`]?.at(-1);
+                return {
+                  id: project.id,
+                  name: project.name,
+                  createdAt: project.createdAt,
+                  rooms:
+                    a?.payload.kind === 'studio-design'
+                      ? a.payload.project.rooms.length
+                      : project.spaceIds.length,
+                  ...(a?.payload.kind === 'studio-design' ? { designRevision: a.revision } : {}),
+                };
+              })
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+          });
+          return;
+        }
+        if (path === '/admin/projects/start' && req.method === 'POST') {
+          const input = z
+            .object({
+              ownerId: id,
+              requestId: id,
+              name: z.string().trim().min(1).max(300),
+              brief: z.string().trim().min(1).max(4000),
+            })
+            .strict()
+            .parse(await body(req));
+          if (input.ownerId !== activeRepo.ownerId)
+            throw new DomainError('FORBIDDEN', 'Account changed; reload the admin panel');
+          const result = await startAgentProject(activeRepo, {
+            requestId: input.requestId,
+            name: input.name,
+            brief: input.brief,
+          });
+          await new ProjectNotebook(activeRepo, design?.images).save(
+            {
+              projectId: result.projectId,
+              requestId: `${input.requestId}-initial-note`,
+              expectedRevision: 0,
+              content: {
+                entryType: 'note',
+                title: 'Renovation brief',
+                text: input.brief,
+                assertion: 'user-reported',
+              },
+            },
+            { kind: 'owner', name: 'You' },
+          );
+          json(200, { projectId: result.projectId });
+          return;
+        }
+        throw new DomainError('NOT_FOUND', 'Unknown admin request');
+      }
       const pairingRequest = path.match(/^\/agent-pairing\/([A-Za-z0-9_-]{43})$/);
       if (pairingRequest && pairing) {
         if (req.method === 'GET') {

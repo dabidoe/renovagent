@@ -8,6 +8,7 @@ import { ExamplesGallery, ListingStudio } from '../features/house-example/listin
 import { InspoExample } from '../features/house-example/inspo-example.js';
 import { SavedPlan } from '../features/house-example/saved-plan.js';
 import { SavedDesign } from '../features/house-example/saved-design.js';
+import { AdminPanel } from '../features/admin/admin-panel.js';
 import { ProjectLibrary } from '../features/house-example/project-library.js';
 import { ConnectAgent } from '../features/connect/connect-agent.js';
 import { ApproveAgent } from '../features/connect/approve-agent.js';
@@ -32,6 +33,7 @@ export default function PublicStudio({
     return <ProjectNotebook key={hash} projectId={decodeURIComponent(hash.split('/')[1])} />;
   if (hash.startsWith('#share/')) return <SharedDesign key={hash} token={hash.slice(7)} />;
   if (hash === '#projects') return <ProjectLibrary />;
+  if (hash === '#admin') return <AdminPanel />;
   if (hash === '#connect') return <ConnectAgent />;
   if (hash.startsWith('#connect/approve/'))
     return <ApproveAgent key={hash} requestId={hash.split('/')[2]} />;

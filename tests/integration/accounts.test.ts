@@ -378,3 +378,55 @@ test(
     }
   },
 );
+
+test(
+  'admin project creation requires owner session, stays isolated, and retries safely',
+  { skip: !uri },
+  () =>
+    withAccountServer(async (base, login) => {
+      const get = (path: string, cookie?: string) =>
+        fetch(base + path, { headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) } });
+      const post = (path: string, cookie: string, data: unknown) =>
+        fetch(base + path, {
+          method: 'POST',
+          headers: { ...headers, Cookie: cookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+      assert.equal((await get('/admin/overview')).status, 403);
+      const guest = await post('/auth/guest', '', '{}');
+      if (guest.ok) {
+        const cookie = guest.headers.getSetCookie()[0]!.split(';')[0];
+        assert.equal((await get('/admin/overview', cookie)).status, 403);
+      }
+      const alice = await login('google', 'admin-alice');
+      const bob = await login('meta', 'admin-bob');
+      const a = await (await get('/admin/overview', alice)).json();
+      assert.deepEqual(a.projects, []);
+      const payload = {
+        ownerId: a.ownerId,
+        requestId: 'new-admin-project',
+        name: 'Synthetic renovation',
+        brief: 'Replace the ceiling. Measurements not confirmed.',
+      };
+      assert.equal((await post('/admin/projects/start', bob, payload)).status, 403);
+      const created = await post('/admin/projects/start', alice, payload);
+      assert.equal(created.status, 200);
+      const result = await created.json();
+      const repeated = await post('/admin/projects/start', alice, payload);
+      assert.equal(repeated.status, 200);
+      assert.deepEqual(await repeated.json(), result);
+      const list = await (await get('/admin/overview', alice)).json();
+      assert.equal(list.projects.length, 1);
+      assert.equal(list.projects[0].name, payload.name);
+      const notebook = await (
+        await get('/projects/' + encodeURIComponent(result.projectId) + '/notebook', alice)
+      ).json();
+      assert.equal(notebook.entries.length, 1);
+      assert.equal(notebook.entries[0].content.text, payload.brief);
+      assert.deepEqual((await (await get('/admin/overview', bob)).json()).projects, []);
+      assert.equal(
+        (await get('/projects/' + encodeURIComponent(result.projectId) + '/notebook', bob)).status,
+        404,
+      );
+    }),
+);

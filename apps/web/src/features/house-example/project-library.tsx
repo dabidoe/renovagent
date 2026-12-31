@@ -120,6 +120,12 @@ export function ProjectLibrary() {
         </div>
         <div>
           <a href="#new-project">New project</a> · <a href="#notebook">Start project notes</a>
+          {ownerAccount && (
+            <>
+              {' '}
+              · <a href="#admin">Admin</a>
+            </>
+          )}
         </div>
       </header>
       {ownerAccount && (

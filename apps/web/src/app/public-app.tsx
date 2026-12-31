@@ -83,7 +83,8 @@ export function PublicApp() {
       window.location.hash.startsWith('#design/') ||
       window.location.hash.startsWith('#plan/') ||
       ownStudioDraftId(window.location.hash) ||
-      window.location.hash === '#notebook'
+      window.location.hash === '#notebook' ||
+      window.location.hash === '#admin'
     )
       return;
     try {
