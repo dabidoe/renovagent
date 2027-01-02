@@ -203,8 +203,8 @@ test('/studio/tier-showdown caches previews, surfaces preview errors, and handle
       if (repaintCalls === 3) throw new Error('429 rate limit reached');
       return { bytes: SAMPLE_PHOTO, model: 'muse-image-2.0' };
     },
-    read: async () => ({ result: { lines: [] }, model: 'muse-ember-1.1' }),
-    segment: async () => ({ raw: '', model: 'sam-3.1', runId: 'r1' }),
+    read: async () => ({ result: { lines: [] }, runId: 'r1', model: 'muse-ember-1.1' }),
+    segment: async () => ({ text: '', model: 'sam-3.1', runId: 'r1' }),
   };
 
   const pools: Record<SwapSlot, CatalogSwapCandidate[]> = {
@@ -285,10 +285,11 @@ test('/studio/audit-quote fetches only referenced slots, passes studioBudget, an
           { description: 'Demo & haul away', category: 'demo', quotedUsd: 800, quantity: null, unit: null },
         ],
       },
+      runId: 'r1',
       model: 'muse-ember-1.1',
     }),
     repaint: async () => ({ bytes: SAMPLE_PHOTO, model: 'muse-image-2.0' }),
-    segment: async () => ({ raw: '', model: 'sam-3.1', runId: 'r1' }),
+    segment: async () => ({ text: '', model: 'sam-3.1', runId: 'r1' }),
   };
 
   const route = studioRoutes({
