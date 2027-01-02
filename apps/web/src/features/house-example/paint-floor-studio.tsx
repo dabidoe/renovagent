@@ -45,7 +45,7 @@ import {
 import { RoomEstimator } from './room-estimator.js';
 import { ProjectPacketModal } from './project-packet.js';
 import { TierShowdownModal, type TierShowdownResult } from './tier-showdown-modal.js';
-import { QuoteXRayModal } from './quote-xray-modal.js';
+import { QuoteXRayModal, type BidAuditReport } from './quote-xray-modal.js';
 import {
   studioPlacementSchema,
   type StudioPlacement,
@@ -1344,6 +1344,56 @@ export function PaintFloorStudio({
   const [hoveredSurface, setHoveredSurface] = useState<string | null>(null);
   const [showdownOpen, setShowdownOpen] = useState(false);
   const [quoteXRayOpen, setQuoteXRayOpen] = useState(false);
+  const showdownStore = `renovagent.studio.${localScope}.showdown.v1`;
+  const activeTierStore = `renovagent.studio.${localScope}.active-tier.v1`;
+  const quoteXRayStore = `renovagent.studio.${localScope}.quote-xray.v1`;
+  const [showdownByRoom, setShowdownByRoom] = useState<Record<string, TierShowdownResult>>(() => {
+    try {
+      const raw = localStorage.getItem(showdownStore);
+      return raw ? (JSON.parse(raw) as Record<string, TierShowdownResult>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [activeTierByRoom, setActiveTierByRoom] = useState<
+    Record<string, 'good' | 'better' | 'best'>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(activeTierStore);
+      return raw ? (JSON.parse(raw) as Record<string, 'good' | 'better' | 'best'>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [quoteXRayByRoom, setQuoteXRayByRoom] = useState<Record<string, BidAuditReport>>(() => {
+    try {
+      const raw = localStorage.getItem(quoteXRayStore);
+      return raw ? (JSON.parse(raw) as Record<string, BidAuditReport>) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(showdownStore, JSON.stringify(showdownByRoom));
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }, [showdownStore, showdownByRoom]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(activeTierStore, JSON.stringify(activeTierByRoom));
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }, [activeTierStore, activeTierByRoom]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(quoteXRayStore, JSON.stringify(quoteXRayByRoom));
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }, [quoteXRayStore, quoteXRayByRoom]);
   const detectSurfaces = async () => {
     if (!room?.photo.src || surfaceBusy) return;
     const existing = surfacesByRoom[room.id];
@@ -2659,11 +2709,15 @@ export function PaintFloorStudio({
                 {saveError ? 'Retry workspace sync' : 'Save to workspace'}
               </button>
             )}
-            <button type="button" className="pf-reset" onClick={() => setShowdownOpen(true)}>
-              3-Tier Showdown
-            </button>
+            {!photoless && (
+              <button type="button" className="pf-reset" onClick={() => setShowdownOpen(true)}>
+                {activeTierByRoom[room.id]
+                  ? `3-Tier Showdown · ${activeTierByRoom[room.id]![0]!.toUpperCase()}${activeTierByRoom[room.id]!.slice(1)}`
+                  : '3-Tier Showdown'}
+              </button>
+            )}
             <button type="button" className="pf-reset" onClick={() => setQuoteXRayOpen(true)}>
-              Quote X-Ray
+              {quoteXRayByRoom[room.id] ? 'Quote X-Ray · Audited' : 'Quote X-Ray'}
             </button>
             <button type="button" className="pf-reset" onClick={() => setPacketOpen(true)}>
               Project packet
@@ -3498,21 +3552,46 @@ export function PaintFloorStudio({
       {packetOpen && (
         <ProjectPacketModal
           project={project}
-          rooms={included.map((r) => ({
-            id: r.id,
-            title: r.title,
-            size: r.size,
-            pick: picks[r.id] ?? DEFAULT_PICK,
-            takeoff: takeoffs[r.id]!,
-            items: items[r.id] ?? [],
-            demoFloorReplaced: !!replacedDemoFloor[r.id],
-          }))}
+          rooms={included.map((r) => {
+            const activeTierId = activeTierByRoom[r.id];
+            const activeTierObj = activeTierId
+              ? showdownByRoom[r.id]?.tiers.find((t) => t.tier === activeTierId)
+              : null;
+            return {
+              id: r.id,
+              title: r.title,
+              size: r.size,
+              pick: picks[r.id] ?? DEFAULT_PICK,
+              takeoff: takeoffs[r.id]!,
+              items: items[r.id] ?? [],
+              demoFloorReplaced: !!replacedDemoFloor[r.id],
+              activeTierLabel: activeTierObj?.label ?? null,
+              quoteAudit: quoteXRayByRoom[r.id] ?? null,
+            };
+          })}
           onClose={() => setPacketOpen(false)}
         />
       )}
-      {showdownOpen && (
+      {showdownOpen && !photoless && (
         <TierShowdownModal
           roomTitle={room.title}
+          initialResult={showdownByRoom[room.id] ?? null}
+          activeTier={activeTierByRoom[room.id] ?? null}
+          onResult={(next) => {
+            setShowdownByRoom((all) => {
+              if (!next) {
+                const { [room.id]: _, ...rest } = all;
+                return rest;
+              }
+              return { ...all, [room.id]: next };
+            });
+            if (!next) {
+              setActiveTierByRoom((all) => {
+                const { [room.id]: _, ...rest } = all;
+                return rest;
+              });
+            }
+          }}
           onRun={async (prompt) => {
             const shaMatch = /\/design-images\/([a-f0-9]{64})/.exec(room.photo.src);
             let sha256 = shaMatch?.[1];
@@ -3539,6 +3618,7 @@ export function PaintFloorStudio({
             })) as TierShowdownResult;
           }}
           onApplyTier={(chosenTier, studioItems) => {
+            setActiveTierByRoom((all) => ({ ...all, [room.id]: chosenTier.tier }));
             if (chosenTier.preview?.sha256) {
               keepInspired(room.id, imageUrl(chosenTier.preview.sha256));
               setRenderSource((all) => ({ ...all, [room.id]: 'photo' }));
@@ -3559,13 +3639,71 @@ export function PaintFloorStudio({
           onClose={() => setShowdownOpen(false)}
         />
       )}
-      {quoteXRayOpen && (
-        <QuoteXRayModal
-          roomTitle={room.title}
-          floorSqFt={room.size ? room.size.xFt * room.size.yFt : 120}
-          onClose={() => setQuoteXRayOpen(false)}
-        />
-      )}
+      {quoteXRayOpen && (() => {
+        const roomTakeoffMinor = takeoffs[room.id]?.totalMinor ?? 0;
+        const roomItemsList = items[room.id] ?? [];
+        const roomItemsMinor = roomItemsList.reduce((s, i) => {
+          if (i.action === 'keep' || i.quantity === null || i.unitAllowanceMinor === null) return s;
+          return s + i.quantity * i.unitAllowanceMinor;
+        }, 0);
+        const activeTierId = activeTierByRoom[room.id];
+        const activeTierObj = activeTierId
+          ? showdownByRoom[room.id]?.tiers.find((t) => t.tier === activeTierId)
+          : null;
+        const photoScaleSqFt = showdownByRoom[room.id]?.scale.approxFloorSqFt;
+        const effectiveSqFt = room.size
+          ? room.size.xFt * room.size.yFt
+          : photoScaleSqFt ?? 120;
+        const sqFtSource: 'measured' | 'photo-scale' | 'assumed' = room.size
+          ? 'measured'
+          : photoScaleSqFt
+            ? 'photo-scale'
+            : 'assumed';
+        const materialsUsd = Math.round((roomTakeoffMinor + roomItemsMinor) / 100);
+        return (
+          <QuoteXRayModal
+            roomTitle={room.title}
+            floorSqFt={effectiveSqFt}
+            floorSqFtSource={sqFtSource}
+            initialReport={quoteXRayByRoom[room.id] ?? null}
+            studioBudget={
+              materialsUsd > 0
+                ? {
+                    materialsUsd,
+                    ...(activeTierObj
+                      ? {
+                          laborLowUsd: activeTierObj.totals.laborLow,
+                          laborHighUsd: activeTierObj.totals.laborHigh,
+                          activeTierLabel: activeTierObj.label,
+                        }
+                      : {}),
+                    itemCount: roomItemsList.filter((i) => i.action !== 'keep').length,
+                  }
+                : undefined
+            }
+            onReport={(next) => {
+              setQuoteXRayByRoom((all) => {
+                if (!next) {
+                  const { [room.id]: _, ...rest } = all;
+                  return rest;
+                }
+                return { ...all, [room.id]: next };
+              });
+            }}
+            onImportToBudget={(importedItems) => {
+              setItems((current) => {
+                const existing = current[room.id] ?? [];
+                const seen = new Set(existing.map((i) => i.name.trim().toLowerCase()));
+                const fresh = importedItems.filter((i) => !seen.has(i.name.trim().toLowerCase()));
+                return fresh.length
+                  ? { ...current, [room.id]: [...existing, ...fresh].slice(0, 100) }
+                  : current;
+              });
+            }}
+            onClose={() => setQuoteXRayOpen(false)}
+          />
+        );
+      })()}
     </section>
   );
 }

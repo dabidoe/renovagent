@@ -30,6 +30,7 @@ export type TierShowdownTier = {
     grandTotalHigh: number;
   };
   preview: { sha256: string; cached: boolean; estimatedCostUsd: number; model: string } | null;
+  previewError?: string | null;
 };
 
 export type TierShowdownResult = {
@@ -41,6 +42,8 @@ export type TierShowdownResult = {
     anchor: { label: string };
   };
   tiers: TierShowdownTier[];
+  prompt?: string;
+  createdAt?: string;
 };
 
 const money = (n: number) =>
@@ -48,27 +51,42 @@ const money = (n: number) =>
 
 export function TierShowdownModal({
   roomTitle,
+  initialResult = null,
+  activeTier = null,
   onRun,
+  onResult,
   onApplyTier,
   onClose,
 }: {
   roomTitle: string;
+  initialResult?: TierShowdownResult | null;
+  activeTier?: 'good' | 'better' | 'best' | null;
   onRun: (prompt: string) => Promise<TierShowdownResult>;
+  onResult?: (result: TierShowdownResult | null) => void;
   onApplyTier: (tier: TierShowdownTier, items: StudioItem[]) => void;
   onClose: () => void;
 }) {
   const [prompt, setPrompt] = useState(
-    `Full ${roomTitle.toLowerCase()} refresh — compare value, balanced, and architectural tiers`,
+    initialResult?.prompt ||
+      `Full ${roomTitle.toLowerCase()} refresh — compare value, balanced, and architectural tiers`,
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<TierShowdownResult | null>(null);
+  const [result, setResult] = useState<TierShowdownResult | null>(initialResult);
 
   const run = async () => {
     setBusy(true);
     setError('');
+    const effectivePrompt = prompt.trim() || `Refresh this ${roomTitle.toLowerCase()}`;
     try {
-      setResult(await onRun(prompt.trim() || `Refresh this ${roomTitle.toLowerCase()}`));
+      const next = await onRun(effectivePrompt);
+      const stamped: TierShowdownResult = {
+        ...next,
+        prompt: effectivePrompt,
+        createdAt: new Date().toISOString(),
+      };
+      setResult(stamped);
+      onResult?.(stamped);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not run 3-tier showdown.');
     } finally {
@@ -98,6 +116,18 @@ export function TierShowdownModal({
           <button type="button" className="nl-btn is-primary" disabled={busy} onClick={() => void run()}>
             {busy ? 'Rendering 3 tiers…' : result ? 'Regenerate 3 tiers' : 'Run 3-tier showdown'}
           </button>
+          {result && !busy && (
+            <button
+              type="button"
+              className="nl-btn"
+              onClick={() => {
+                setResult(null);
+                onResult?.(null);
+              }}
+            >
+              Clear
+            </button>
+          )}
         </div>
 
         {error && (
@@ -113,80 +143,105 @@ export function TierShowdownModal({
               {result.scale.approxFloorSqFt} sq ft) · {result.scale.anchor.label}
             </div>
             <div className="nl-tier-grid">
-              {result.tiers.map((tier) => (
-                <article
-                  key={tier.tier}
-                  className={`nl-tier-card ${tier.tier === 'better' ? 'is-featured' : ''}`}
-                >
-                  <div className="nl-tier-head">
-                    <div>
-                      <h4>{tier.label}</h4>
-                      <small>{tier.tagline}</small>
+              {result.tiers.map((tier) => {
+                const isActive = activeTier === tier.tier;
+                return (
+                  <article
+                    key={tier.tier}
+                    className={`nl-tier-card ${tier.tier === 'better' ? 'is-featured' : ''} ${
+                      isActive ? 'is-active' : ''
+                    }`}
+                  >
+                    <div className="nl-tier-head">
+                      <div>
+                        <h4>
+                          {tier.label}
+                          {isActive && <span className="nl-active-pill">Active in Studio</span>}
+                        </h4>
+                        <small>{tier.tagline}</small>
+                      </div>
+                      <div className="nl-tier-price">
+                        <strong>{money(tier.totals.materialsTotal)}</strong>
+                        <span>dated materials</span>
+                      </div>
                     </div>
-                    <div className="nl-tier-price">
-                      <strong>{money(tier.totals.materialsTotal)}</strong>
-                      <span>dated materials</span>
+
+                    {tier.preview ? (
+                      <div className="nl-tier-photo">
+                        <img
+                          src={imageUrl(tier.preview.sha256)}
+                          alt={`${tier.label} preview of ${roomTitle}`}
+                        />
+                        <span className="nl-tier-badge">
+                          {tier.preview.cached ? 'Cached · $0.00' : 'Muse 2.0 · $0.01'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="nl-tier-photo is-empty">
+                        <span>{tier.previewError || 'Preview unavailable for this tier'}</span>
+                      </div>
+                    )}
+
+                    <ul className="nl-tier-lines">
+                      {tier.lines.map((line) => (
+                        <li key={`${tier.tier}-${line.slot}-${line.candidate.id}`}>
+                          <div>
+                            <strong>{line.slotLabel}:</strong>{' '}
+                            {line.candidate.sourceUrl ? (
+                              <a
+                                href={line.candidate.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="nl-sku-link"
+                              >
+                                {line.candidate.title}
+                              </a>
+                            ) : (
+                              line.candidate.title
+                            )}
+                            <small>
+                              {line.packs} {line.packageUnit}
+                              {line.packs === 1 ? '' : 's'} · {line.candidate.seller}
+                              {line.candidate.observationDate
+                                ? ` · obs. ${line.candidate.observationDate}`
+                                : ''}
+                            </small>
+                          </div>
+                          <span>{money(line.materialTotal)}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="nl-tier-foot">
+                      <small>
+                        Rough install range: {money(tier.totals.laborLow)}–{money(tier.totals.laborHigh)}
+                      </small>
+                      <button
+                        type="button"
+                        className="nl-btn is-primary"
+                        onClick={() => {
+                          const studioItems: StudioItem[] = tier.lines.map((line) => ({
+                            id: crypto.randomUUID(),
+                            name: `${line.candidate.title} (${line.candidate.seller}${
+                              line.candidate.sku ? ` · SKU ${line.candidate.sku}` : ''
+                            })`.slice(0, 200),
+                            category: line.slot === 'lighting' ? 'lighting' : 'other',
+                            action: 'add',
+                            quantity: line.packs,
+                            unitAllowanceMinor: Math.round(line.candidate.packagePrice * 100),
+                            allowanceSource: 'owner',
+                            ...(line.candidate.sourceUrl ? { url: line.candidate.sourceUrl } : {}),
+                          }));
+                          onApplyTier(tier, studioItems);
+                          onClose();
+                        }}
+                      >
+                        {isActive ? 'Reload into Studio & Budget' : 'Load into Studio & Budget'}
+                      </button>
                     </div>
-                  </div>
-
-                  {tier.preview ? (
-                    <div className="nl-tier-photo">
-                      <img
-                        src={imageUrl(tier.preview.sha256)}
-                        alt={`${tier.label} preview of ${roomTitle}`}
-                      />
-                      <span className="nl-tier-badge">
-                        {tier.preview.cached ? 'Cached · $0.00' : 'Muse 2.0 · $0.01'}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="nl-tier-photo is-empty">Preview unavailable for this tier</div>
-                  )}
-
-                  <ul className="nl-tier-lines">
-                    {tier.lines.map((line) => (
-                      <li key={`${tier.tier}-${line.slot}-${line.candidate.id}`}>
-                        <div>
-                          <strong>{line.slotLabel}:</strong> {line.candidate.title}
-                          <small>
-                            {line.packs} {line.packageUnit}
-                            {line.packs === 1 ? '' : 's'} · {line.candidate.seller}
-                          </small>
-                        </div>
-                        <span>{money(line.materialTotal)}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="nl-tier-foot">
-                    <small>
-                      Rough install range: {money(tier.totals.laborLow)}–{money(tier.totals.laborHigh)}
-                    </small>
-                    <button
-                      type="button"
-                      className="nl-btn is-primary"
-                      onClick={() => {
-                        const studioItems: StudioItem[] = tier.lines.map((line) => ({
-                          id: crypto.randomUUID(),
-                          name: `${line.candidate.title} (${line.candidate.seller}${
-                            line.candidate.sku ? ` · SKU ${line.candidate.sku}` : ''
-                          })`.slice(0, 200),
-                          category: line.slot === 'lighting' ? 'lighting' : 'other',
-                          action: 'add',
-                          quantity: line.packs,
-                          unitAllowanceMinor: Math.round(line.candidate.packagePrice * 100),
-                          allowanceSource: 'owner',
-                          ...(line.candidate.sourceUrl ? { url: line.candidate.sourceUrl } : {}),
-                        }));
-                        onApplyTier(tier, studioItems);
-                        onClose();
-                      }}
-                    >
-                      Load into Studio &amp; Budget
-                    </button>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           </>
         )}
