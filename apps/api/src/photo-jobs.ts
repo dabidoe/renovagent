@@ -297,20 +297,22 @@ export class PhotoWorker {
     // Claim the tick before the first await, so slow reads never overlap ticks.
     this.running = true;
     try {
-      await this.claimAndRun();
+      while (!this.stopping && (await this.claimAndRun()));
     } finally {
       this.running = false;
     }
   }
-  private async claimAndRun() {
-    const pending = await this.repo.read();
+  private async claimAndRun(): Promise<boolean> {
+    let pending = await this.repo.read();
     if (
       pending.jobs.some(
         (j) => j.status === 'running' && (!j.leaseExpiresAt || j.leaseExpiresAt < Date.now()),
       )
-    )
+    ) {
       await this.recover();
-    if (!(await this.repo.read()).jobs.some((j) => j.status === 'queued')) return;
+      pending = await this.repo.read();
+    }
+    if (!pending.jobs.some((j) => j.status === 'queued')) return false;
     let id: string | undefined;
     try {
       const job = await this.repo.update((doc) => {
@@ -328,7 +330,7 @@ export class PhotoWorker {
         j.attempts++;
         return structuredClone(j);
       });
-      if (!job) return;
+      if (!job) return false;
       id = job.id;
       this.activeId = id;
       this.abort = new AbortController();
@@ -374,6 +376,7 @@ export class PhotoWorker {
       this.abort = undefined;
       this.activeId = undefined;
     }
+    return true;
   }
   private async perform(job: StoredPhotoJob) {
     const dir = join(root, job.id);

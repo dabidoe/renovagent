@@ -131,6 +131,7 @@ export function mcpEndpoint(
     // Saved studio plans and the public site address their links use.
     plans?: { store: StudioPlanStore; origin: () => string };
     oauthResource?: () => string;
+    onDesignQueued?: (ownerId: string) => void;
   } = {},
 ) {
   const windows = new Map<string, { start: number; count: number }>();
@@ -271,6 +272,7 @@ export function mcpEndpoint(
         initialOrganization: initial.projectOrganization,
         transport: 'streamable-http',
         ...(options.images ? { images: options.images } : {}),
+        ...(options.onDesignQueued ? { onDesignQueued: options.onDesignQueued } : {}),
         ...(options.plans
           ? {
               plans: {

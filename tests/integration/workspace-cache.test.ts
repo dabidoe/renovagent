@@ -60,10 +60,10 @@ test('overlapping worker ticks do not both read the workspace', { skip: !uri }, 
     };
     const worker = new PhotoWorker(repo);
     await Promise.all([worker.tick(), worker.tick(), worker.tick()]);
-    // One idle tick reads twice (recovery check, queue check); the others skip.
-    assert.equal(reads, 2);
+    // One idle tick reads once when no stale running jobs need recovery; the others skip.
+    assert.equal(reads, 1);
     // The guard is released, so the next tick runs.
     await worker.tick();
-    assert.equal(reads, 4);
+    assert.equal(reads, 2);
   });
 });

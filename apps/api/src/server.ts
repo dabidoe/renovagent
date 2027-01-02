@@ -266,18 +266,28 @@ export async function createWorkspaceServer(
     }
     return started;
   }
-  // Reloading every owner's photo jobs runs in the background, so a cold start
-  // listens within the host's health-check timeout. A request for an owner
-  // waits on that owner's recovery through workerFor.
+  // Reload only workspaces that actually have legacy embedded blobs or active
+  // photo jobs. Scanning every owner on boot (or polling them on a timer)
+  // keeps MongoDB traffic and CPU high and defeats serverless app sleeping.
   const recovery = (async () => {
     if (!accountMode) {
-      await workerFor(repository);
+      const worker = await workerFor(repository);
+      void worker.tick().catch(() => {});
+      void designWorkerFor(repository)
+        ?.tick()
+        .catch(() => {});
       return;
     }
-    for (const id of await repository.collection.distinct('_id')) {
-      // Moves any attachments still embedded in the owner's document.
-      await repository.forUser(id).moveEmbeddedBlobs();
-      await workerFor(repository.forUser(id));
+    const withBlobs = await repository.collection
+      .find({ 'blobs.0': { $exists: true } }, { projection: { _id: 1 } })
+      .toArray();
+    for (const doc of withBlobs) await repository.forUser(doc._id).moveEmbeddedBlobs();
+    const withActiveJobs = await repository.collection
+      .find({ 'jobs.status': { $in: ['queued', 'running'] } }, { projection: { _id: 1 } })
+      .toArray();
+    for (const doc of withActiveJobs) {
+      const worker = await workerFor(repository.forUser(doc._id));
+      void worker.tick().catch(() => {});
     }
   })().catch((error) =>
     console.error('Photo job recovery failed:', error instanceof Error ? error.message : error),
@@ -346,6 +356,11 @@ export async function createWorkspaceServer(
         oauthResource: () => `${siteOrigin()}/mcp`,
         ...(design ? { images: design.images } : {}),
         ...(plans ? { plans: { store: plans, origin: siteOrigin } } : {}),
+        onDesignQueued: (ownerId) => {
+          void designWorkerFor(repository.forUser(ownerId))
+            ?.tick()
+            .catch(() => {});
+        },
       })
     : undefined;
   const server = createServer(async (req, res) => {
@@ -1732,7 +1747,7 @@ export async function createWorkspaceServer(
         const activeWorker = await workerFor(activeRepo);
         const job = await requestPhotoJob(activeRepo, await body(req));
         json(202, publicJob(job));
-        void activeWorker.tick();
+        void activeWorker.tick().catch(() => {});
         return;
       }
       const cancel = path.match(/^\/photo-jobs\/([a-f0-9-]{36})\/cancel$/);
@@ -1776,12 +1791,7 @@ export async function createWorkspaceServer(
       );
     }
   });
-  const interval = setInterval(() => {
-    for (const worker of workers.values()) void worker.tick().catch(() => {});
-    for (const worker of designWorkers.values()) void worker.tick().catch(() => {});
-  }, 3000);
   server.on('close', () => {
-    clearInterval(interval);
     mcp?.close();
   });
   return { server, workers, recovery };

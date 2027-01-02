@@ -275,6 +275,8 @@ export function createWorkspaceMcpServer(
     images?: DesignImageStore;
     // Saved studio plans (hosted endpoint): the credential's name and the site's address.
     plans?: { store: StudioPlanStore; agent: string; origin: string };
+    // Triggered when a design option preview is queued over MCP.
+    onDesignQueued?: (ownerId: string) => void;
   } = {},
 ) {
   const canPropose = options.access !== 'read';
@@ -845,6 +847,7 @@ export function createWorkspaceMcpServer(
         try {
           if (!options.images) throw new DomainError('VALIDATION', 'Design images are unavailable');
           const built = await buildDesignOptions(repository, options.images, catalog, input);
+          options.onDesignQueued?.(repository.ownerId);
           const summary = await summarizeDesignOptions(
             (await repository.read()).workspace,
             input.projectId,
@@ -879,6 +882,7 @@ export function createWorkspaceMcpServer(
       async (input) => {
         try {
           const revised = await reviseDesignOption(repository, catalog, input);
+          options.onDesignQueued?.(repository.ownerId);
           const summary = await summarizeDesignOptions(
             (await repository.read()).workspace,
             input.projectId,
