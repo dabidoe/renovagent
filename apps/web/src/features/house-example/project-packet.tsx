@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { StudioItem } from '@renovagent/contracts';
 import { Modal } from '../../components/modal.js';
 import { money, type HouseProject, type RoomPick, type RoomTakeoff } from './paint-floor.js';
+import type { BidAuditReport } from './quote-xray-modal.js';
 import './project-packet.css';
 
 export type ProjectPacketRoom = {
@@ -12,6 +13,8 @@ export type ProjectPacketRoom = {
   takeoff: RoomTakeoff;
   items: StudioItem[];
   demoFloorReplaced: boolean;
+  activeTierLabel?: string | null;
+  quoteAudit?: BidAuditReport | null;
 };
 
 type ConsolidatedLine = {
@@ -263,10 +266,14 @@ export function ProjectPacketModal({
   rooms: ProjectPacketRoom[];
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'overview' | 'buylist' | 'schedule' | 'cashflow'>('overview');
+  const [tab, setTab] = useState<'overview' | 'buylist' | 'schedule' | 'cashflow' | 'audits'>(
+    'overview',
+  );
   const [phaseDays, setPhaseDays] = useState<Record<string, number>>({});
   const [contingencyPct, setContingencyPct] = useState(10);
   const [laborBudgetUsd, setLaborBudgetUsd] = useState(0);
+
+  const auditedRooms = useMemo(() => rooms.filter((r) => Boolean(r.quoteAudit)), [rooms]);
 
   const consolidated = useMemo(() => buildConsolidatedLines(rooms), [rooms]);
   const basePhases = useMemo(() => buildTradeSequence(rooms), [rooms]);
@@ -343,6 +350,28 @@ export function ProjectPacketModal({
       ['--- TRADE SEQUENCE ---'],
       ['Step', 'Phase', 'Trade', 'Est. Days', 'Rooms', 'Notes'],
       ...phases.map((p) => [p.step, p.title, p.trade, p.days, p.rooms.join('; '), p.notes]),
+      ...(auditedRooms.length
+        ? [
+            [],
+            ['--- CONTRACTOR QUOTE X-RAY AUDITS ---'],
+            [
+              'Room',
+              'Active Tier',
+              'Quoted Total (USD)',
+              'Benchmark Band (USD)',
+              'Status',
+              'Missing Scope / Flags',
+            ],
+            ...auditedRooms.map((r) => [
+              r.title,
+              r.activeTierLabel ?? '',
+              r.quoteAudit!.totalQuotedUsd.toFixed(2),
+              `${r.quoteAudit!.benchmarkLowUsd}-${r.quoteAudit!.benchmarkHighUsd}`,
+              r.quoteAudit!.overallStatus,
+              r.quoteAudit!.missingScopeFlags.join(' | '),
+            ]),
+          ]
+        : []),
     ];
     const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -397,6 +426,27 @@ export function ProjectPacketModal({
         </tr>`,
       )
       .join('');
+    const auditSection = auditedRooms.length
+      ? `<h2>Contractor Quote X-Ray Audits (${auditedRooms.length})</h2>
+<table>
+  <thead><tr><th>Room</th><th class="num">Quoted</th><th class="num">Benchmark Band</th><th>Status &amp; Key Flags</th></tr></thead>
+  <tbody>${auditedRooms
+    .map((r) => {
+      const a = r.quoteAudit!;
+      const flags = [...a.missingScopeFlags, ...(a.studioComparison ? [a.studioComparison.summary] : [])]
+        .slice(0, 3)
+        .map((f) => escapeHtml(f))
+        .join('<br/>');
+      return `<tr>
+        <td><strong>${escapeHtml(r.title)}</strong>${r.activeTierLabel ? `<div class="sub">${escapeHtml(r.activeTierLabel)}</div>` : ''}</td>
+        <td class="num"><strong>$${Math.round(a.totalQuotedUsd).toLocaleString()}</strong></td>
+        <td class="num">$${Math.round(a.benchmarkLowUsd).toLocaleString()}–$${Math.round(a.benchmarkHighUsd).toLocaleString()}</td>
+        <td><strong>${escapeHtml(a.overallStatus)}</strong><div class="sub">${flags}</div></td>
+      </tr>`;
+    })
+    .join('')}</tbody>
+</table>`
+      : '';
     win.document.write(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <title>Renovagent Bid Packet — ${escapeHtml(project.address)}</title>
@@ -442,6 +492,7 @@ export function ProjectPacketModal({
   <thead><tr><th class="num">#</th><th>Phase</th><th>Trade</th><th>Rooms</th><th class="num">Days</th></tr></thead>
   <tbody>${phaseRows}</tbody>
 </table>
+${auditSection}
 <footer>Planning bid packet prepared in Renovagent. Dated supplier prices, demo allowances, and working-day estimates are not binding contractor quotes. Confirm site measurements, local permits, stock, labor, tax, and delivery before ordering or starting work.</footer>
 </body></html>`);
     win.document.close();
@@ -521,6 +572,16 @@ export function ProjectPacketModal({
           >
             Cashflow &amp; Gantt
           </button>
+          {auditedRooms.length > 0 && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'audits'}
+              onClick={() => setTab('audits')}
+            >
+              Quote audits <span>{auditedRooms.length}</span>
+            </button>
+          )}
         </div>
 
         {tab === 'overview' && (
@@ -756,6 +817,44 @@ export function ProjectPacketModal({
                 </>
               );
             })()}
+          </div>
+        )}
+
+        {tab === 'audits' && (
+          <div className="pf-packet-panel">
+            {auditedRooms.map((r) => {
+              const a = r.quoteAudit!;
+              return (
+                <article key={`audit-${r.id}`} className="nl-audit-box" style={{ marginBottom: 12 }}>
+                  <div className="nl-audit-box-head">
+                    <h4>
+                      {r.title}
+                      {r.activeTierLabel ? ` · ${r.activeTierLabel}` : ''}
+                    </h4>
+                    <strong>
+                      Quoted ${Math.round(a.totalQuotedUsd).toLocaleString()} (Band $
+                      {Math.round(a.benchmarkLowUsd).toLocaleString()}–$
+                      {Math.round(a.benchmarkHighUsd).toLocaleString()})
+                    </strong>
+                  </div>
+                  {a.studioComparison && <p style={{ margin: 0, fontSize: 12 }}>{a.studioComparison.summary}</p>}
+                  {!!a.missingScopeFlags.length && (
+                    <ul>
+                      {a.missingScopeFlags.map((flag) => (
+                        <li key={flag}>{flag}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {!!a.negotiationQuestions.length && (
+                    <ol>
+                      {a.negotiationQuestions.map((q) => (
+                        <li key={q}>{q}</li>
+                      ))}
+                    </ol>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

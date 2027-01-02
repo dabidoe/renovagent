@@ -21,6 +21,8 @@ import {
 import {
   auditContractorBid,
   buildThreeTierPackages,
+  computeTrimmedCatalogRange,
+  isConsumerFinishCandidate,
   type ParsedBidLine,
 } from './quote-engine.js';
 import {
@@ -463,6 +465,16 @@ const requests = {
       bidImageSha256: sha.optional(),
       roomKind: z.string().trim().max(60).default('room'),
       floorSqFt: z.number().min(10).max(3000).default(120),
+      studioBudget: z
+        .object({
+          materialsUsd: z.number().min(0).max(1_000_000),
+          laborLowUsd: z.number().min(0).max(1_000_000).optional(),
+          laborHighUsd: z.number().min(0).max(1_000_000).optional(),
+          activeTierLabel: z.string().trim().max(80).nullable().optional(),
+          itemCount: z.number().int().min(0).max(200).optional(),
+        })
+        .strict()
+        .optional(),
     })
     .strict(),
   quickQuote: z
@@ -597,7 +609,34 @@ export function studioRoutes(deps: {
   paint?: () => Promise<PaintColor[]>;
   // Optional MongoDB database for persistent analysis caching across sleeps/restarts.
   db?: Db;
+  // Optional injectable live-catalog fetcher (defaults to RENOVAGENT_MATERIALS_URL).
+  fetchMaterials?: (slot: SwapSlot, limit: number) => Promise<CatalogSwapCandidate[]>;
 }) {
+  const fetchConsumerSwaps = async (
+    slot: SwapSlot,
+    limit: number,
+  ): Promise<{ items: CatalogSwapCandidate[]; ok: boolean }> => {
+    try {
+      let rawItems: CatalogSwapCandidate[];
+      if (deps.fetchMaterials) {
+        rawItems = await deps.fetchMaterials(slot, limit);
+      } else {
+        const materialsBase = (
+          process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
+        ).replace(/\/+$/, '');
+        const res = await fetch(
+          `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=${limit}`,
+          { signal: AbortSignal.timeout(8000) },
+        );
+        if (!res.ok) return { items: [], ok: false };
+        const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
+        rawItems = Array.isArray(data.swaps) ? data.swaps : [];
+      }
+      return { items: rawItems.filter(isConsumerFinishCandidate), ok: true };
+    } catch {
+      return { items: [], ok: false };
+    }
+  };
   let paintList: Promise<PaintColor[]> | null = null;
   const paint = () => {
     // Kept once loaded; an empty or failed load is retried (seed:paint may run later).
@@ -828,9 +867,6 @@ export function studioRoutes(deps: {
         { widthFt: input.roomWidthFt, lengthFt: input.roomLengthFt },
       );
       const targetSlots = resolveTargetSlots(input.prompt, scan).slice(0, 3);
-      const materialsBase = (
-        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
-      ).replace(/\/+$/, '');
       const poolsBySlot: Record<SwapSlot, CatalogSwapCandidate[]> = {
         floor: [],
         tile: [],
@@ -839,42 +875,39 @@ export function studioRoutes(deps: {
         lighting: [],
         'door-window': [],
       };
+      let anyCatalogOk = false;
       await Promise.all(
         targetSlots.map(async (slot) => {
-          try {
-            const res = await fetch(
-              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=30`,
-              { signal: AbortSignal.timeout(8000) },
-            );
-            if (!res.ok) return;
-            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
-            poolsBySlot[slot] = (data.swaps ?? []).filter(
-              (c) =>
-                c.unitPrice > 0 &&
-                c.packagePrice > 0 &&
-                !/\brough-?in\b|\bvalve body\b|\bunderlayment\b|\bthinset\b|\bbacker\b/i.test(
-                  `${c.title} ${String(c.specs?.product_type ?? '')}`,
-                ),
-            );
-          } catch {
-            // Keep empty pool if catalog fetch fails.
-          }
+          const { items, ok } = await fetchConsumerSwaps(slot, 30);
+          if (ok) anyCatalogOk = true;
+          poolsBySlot[slot] = items;
         }),
       );
+      const totalCandidates = targetSlots.reduce((sum, s) => sum + poolsBySlot[s].length, 0);
+      if (totalCandidates === 0) {
+        throw new DomainError(
+          'STORAGE',
+          anyCatalogOk
+            ? 'No priced consumer finish listings matched those surfaces yet.'
+            : 'Live materials catalog is temporarily unavailable — please retry.',
+        );
+      }
       const packages = buildThreeTierPackages(targetSlots, poolsBySlot, scale, scan.room.kind);
       const tiers = await Promise.all(
         packages.map(async (pkg) => {
           if (!input.renderPreviews || !pkg.lines.length) {
-            return { ...pkg, preview: null };
+            return { ...pkg, preview: null, previewError: null as string | null };
           }
-          const swatchRef = pkg.primarySwatchUrl
-            ? await fetchSafeSwatchImage(pkg.primarySwatchUrl)
-            : null;
-          const refHash = swatchRef ? sha256Of(swatchRef.bytes) : 'none';
+          const fetchedSwatches = (
+            await Promise.all(pkg.swatchUrls.slice(0, 2).map((u) => fetchSafeSwatchImage(u)))
+          ).filter((s): s is { bytes: Uint8Array; mediaType: string } => Boolean(s));
+          const refHash = fetchedSwatches.length
+            ? fetchedSwatches.map((s) => sha256Of(s.bytes)).join(',')
+            : 'none';
           const cacheKey = `${ownerId}\n${sha256Of(
             new TextEncoder().encode(
               JSON.stringify({
-                v: 'tier-showdown-v1',
+                v: 'tier-showdown-v2',
                 tier: pkg.tier,
                 sha256: input.sha256,
                 refHash,
@@ -892,20 +925,25 @@ export function studioRoutes(deps: {
                 estimatedCostUsd: 0,
                 model: String(cached.model ?? 'muse-image-2.0'),
               },
+              previewError: null as string | null,
             };
           }
           try {
             deps.spend(ownerId, 'repaint');
             const edit = await deps.providers.repaint({
               image: { bytes: room.bytes, mediaType: imageMediaType(room.bytes) },
-              references: swatchRef ? [swatchRef] : [],
+              references: fetchedSwatches,
               prompt: restylePrompt(
-                pkg.lines.slice(0, 2).map((l) => ({
+                pkg.lines.slice(0, 3).map((l) => ({
                   target: l.slotLabel,
                   becomes: l.candidate.title.slice(0, 100),
                 })),
                 undefined,
-                { mode: 'refresh', hasReference: !!swatchRef, brief: pkg.combinedBrief },
+                {
+                  mode: 'refresh',
+                  hasReference: fetchedSwatches.length > 0,
+                  brief: pkg.combinedBrief,
+                },
               ),
             });
             const fitted = await fitImage(edit.bytes, room.record.width, room.record.height);
@@ -925,9 +963,16 @@ export function studioRoutes(deps: {
                 estimatedCostUsd: 0.01,
                 model: edit.model,
               },
+              previewError: null as string | null,
             };
-          } catch {
-            return { ...pkg, preview: null };
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            const previewError = /limit|429|quota/i.test(msg)
+              ? 'Preview limit reached — wait a few minutes and retry.'
+              : /timeout|timed out/i.test(msg)
+                ? 'Preview timed out — retry to render this tier.'
+                : 'Preview render unavailable for this tier — retry.';
+            return { ...pkg, preview: null, previewError };
           }
         }),
       );
@@ -996,7 +1041,11 @@ export function studioRoutes(deps: {
       });
       const extracted = (parsedRes.result as { lines?: ParsedBidLine[] })?.lines ?? [];
       const validLines = extracted.filter(
-        (l) => typeof l.description === 'string' && l.description.trim() && Number.isFinite(l.quotedUsd) && l.quotedUsd > 0,
+        (l) =>
+          typeof l.description === 'string' &&
+          l.description.trim() &&
+          Number.isFinite(l.quotedUsd) &&
+          l.quotedUsd > 0,
       );
       if (!validLines.length) {
         throw new DomainError(
@@ -1004,42 +1053,27 @@ export function studioRoutes(deps: {
           'Could not find priced line items in that quote. Include dollar amounts for each line.',
         );
       }
-      const materialsBase = (
-        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
-      ).replace(/\/+$/, '');
       const catalogRanges: Partial<
         Record<SwapSlot, { minUnitUsd: number; maxUnitUsd: number; unit: string }>
       > = {};
-      const slotsToCheck: SwapSlot[] = [
-        'floor',
-        'tile',
-        'countertop',
-        'fixture',
-        'lighting',
-        'door-window',
+      const catalogSlots = new Set<SwapSlot>(['floor', 'tile', 'countertop', 'fixture', 'lighting', 'door-window']);
+      const neededSlots = [
+        ...new Set(
+          validLines
+            .map((l) => l.category)
+            .filter((c): c is SwapSlot => catalogSlots.has(c as SwapSlot)),
+        ),
       ];
       await Promise.all(
-        slotsToCheck.map(async (slot) => {
-          try {
-            const res = await fetch(
-              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=30`,
-              { signal: AbortSignal.timeout(8000) },
-            );
-            if (!res.ok) return;
-            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
-            const prices = (data.swaps ?? [])
-              .map((s) => s.unitPrice)
-              .filter((p) => Number.isFinite(p) && p > 0)
-              .sort((a, b) => a - b);
-            if (prices.length) {
-              catalogRanges[slot] = {
-                minUnitUsd: prices[0]!,
-                maxUnitUsd: prices[prices.length - 1]!,
-                unit: data.swaps![0]!.priceUnit || 'each',
-              };
-            }
-          } catch {
-            // Leave slot benchmark absent if catalog is unreachable.
+        neededSlots.map(async (slot) => {
+          const { items } = await fetchConsumerSwaps(slot, 30);
+          const range = computeTrimmedCatalogRange(items);
+          if (range) {
+            catalogRanges[slot] = {
+              minUnitUsd: range.minUnitUsd,
+              maxUnitUsd: range.maxUnitUsd,
+              unit: range.unit,
+            };
           }
         }),
       );
@@ -1047,6 +1081,7 @@ export function studioRoutes(deps: {
         floorSqFt: input.floorSqFt,
         roomKind: input.roomKind,
         catalogRanges,
+        ...(input.studioBudget ? { studioBudget: input.studioBudget } : {}),
       });
       return { ...report, model: parsedRes.model };
     }
@@ -1073,30 +1108,10 @@ export function studioRoutes(deps: {
         { widthFt: input.roomWidthFt, lengthFt: input.roomLengthFt },
       );
       const targetSlots = resolveTargetSlots(input.prompt, scan, input.slots);
-      const materialsBase = (
-        process.env.RENOVAGENT_MATERIALS_URL?.trim() || 'https://renovagent.app'
-      ).replace(/\/+$/, '');
       const slotPools = await Promise.all(
         targetSlots.map(async (slot) => {
-          try {
-            const res = await fetch(
-              `${materialsBase}/api/materials/swaps?slot=${encodeURIComponent(slot)}&limit=12`,
-              { signal: AbortSignal.timeout(8000) },
-            );
-            if (!res.ok) return { slot, items: [] as CatalogSwapCandidate[] };
-            const data = (await res.json()) as { swaps?: CatalogSwapCandidate[] };
-            const items = (data.swaps ?? []).filter(
-              (c) =>
-                c.unitPrice > 0 &&
-                c.packagePrice > 0 &&
-                !/\brough-?in\b|\bvalve body\b|\bunderlayment\b|\bthinset\b|\bbacker\b/i.test(
-                  `${c.title} ${String(c.specs?.product_type ?? '')}`,
-                ),
-            );
-            return { slot, items };
-          } catch {
-            return { slot, items: [] as CatalogSwapCandidate[] };
-          }
+          const { items } = await fetchConsumerSwaps(slot, 12);
+          return { slot, items };
         }),
       );
       // Shortlist top 4 deterministic matches per slot, then refine with a single Jev call.
@@ -1532,8 +1547,9 @@ export function studioRoutes(deps: {
       };
       if (error instanceof z.ZodError) {
         // Validate the request separately: provider output must not be reported as bad user input.
+        const toKebab = (name: string) => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
         const schema = Object.entries(requests).find(
-          ([name]) => `/studio/${name === 'modelRender' ? 'model-render' : name}` === path,
+          ([name]) => `/studio/${toKebab(name)}` === path,
         )?.[1];
         if (schema && !schema.safeParse(raw).success)
           throw new DomainError(
