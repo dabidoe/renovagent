@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { imageSize } from 'image-size';
 import { DomainError } from '@renovagent/contracts';
 import {
   auditContractorBid,
@@ -14,7 +15,7 @@ import {
   type SwapSlot,
 } from '../../apps/api/src/room-scale.js';
 import { studioRoutes, type StudioProviders } from '../../apps/api/src/studio.js';
-import { normalizeImage, sha256Of, type DesignImageStore } from '../../apps/api/src/design-images.js';
+import { sha256Of, type DesignImageStore } from '../../apps/api/src/design-images.js';
 import type { SwapSurfaceScan } from '../../apps/api/src/jev.js';
 
 const SAMPLE_PHOTO = new Uint8Array(
@@ -58,11 +59,14 @@ const mk = (
 });
 
 function createMemoryImageStore(): DesignImageStore {
-  const store = new Map<string, { record: Awaited<ReturnType<typeof normalizeImage>> & { sha256: string }; bytes: Uint8Array }>();
+  const store = new Map<
+    string,
+    { record: { sha256: string; width: number; height: number; mediaType: string }; bytes: Uint8Array }
+  >();
   return {
-    async put(ownerId: string, img: Awaited<ReturnType<typeof normalizeImage>>) {
+    async put(ownerId: string, img: { bytes: Uint8Array; width: number; height: number; mediaType: string }) {
       const sha256 = sha256Of(img.bytes);
-      const record = { ...img, sha256 };
+      const record = { sha256, width: img.width, height: img.height, mediaType: img.mediaType };
       store.set(`${ownerId}:${sha256}`, { record, bytes: img.bytes });
       return {
         sha256,
@@ -157,7 +161,7 @@ test('auditContractorBid flags markups, missing scope, and computes Studio plan 
     [
       { description: 'LVP flooring install', category: 'floor', quotedUsd: 4200, quantity: 120, unit: 'sqft' },
       { description: 'Quartz countertop', category: 'countertop', quotedUsd: 2600, quantity: 30, unit: 'sqft' },
-      { description: 'Bathroom shower tile', category: 'tile', quotedUsd: 600, quantity: 80, unit: 'sqft' },
+      { description: 'Bathroom shower tile', category: 'tile', quotedUsd: 450, quantity: 80, unit: 'sqft' },
     ],
     {
       floorSqFt: 120,
@@ -187,13 +191,19 @@ test('auditContractorBid flags markups, missing scope, and computes Studio plan 
   assert.ok(report.studioComparison);
   assert.equal(report.studioComparison.studioMaterialsUsd, 1800);
   assert.equal(report.studioComparison.studioTotalHighUsd, 3400);
-  assert.equal(report.studioComparison.varianceVsHighUsd, 4000);
+  assert.equal(report.studioComparison.varianceVsHighUsd, 3850);
   assert.ok(report.negotiationQuestions.some((q) => /Better · Balanced/.test(q)));
 });
 
 test('/studio/tier-showdown caches previews, surfaces preview errors, and handles catalog outage', async () => {
   const images = createMemoryImageStore();
-  const stored = await images.put('owner-1', await normalizeImage(SAMPLE_PHOTO));
+  const dims = imageSize(SAMPLE_PHOTO);
+  const stored = await images.put('owner-1', {
+    bytes: SAMPLE_PHOTO,
+    width: dims.width!,
+    height: dims.height!,
+    mediaType: 'image/jpeg',
+  });
   let repaintCalls = 0;
 
   const providers: StudioProviders = {
