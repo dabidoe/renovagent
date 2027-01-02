@@ -33,8 +33,24 @@ export const normalizeImage = (bytes: Uint8Array, maxEdge = 1600) => toJpeg(byte
 
 // A generated image resized to exactly its source photo's frame, so masks
 // and the before/after comparison line up pixel for pixel.
-export const fitImage = (bytes: Uint8Array, width: number, height: number) =>
-  toJpeg(bytes, { width, height });
+export const fitImage = (bytes: Uint8Array, width: number, height: number) => {
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    try {
+      const size = imageSize(bytes);
+      if (size.width === width && size.height === height) {
+        return Promise.resolve({
+          bytes,
+          width,
+          height,
+          mediaType: 'image/jpeg' as const,
+        });
+      }
+    } catch {
+      // Fall through to full conversion.
+    }
+  }
+  return toJpeg(bytes, { width, height });
+};
 
 async function toJpeg(
   bytes: Uint8Array,
